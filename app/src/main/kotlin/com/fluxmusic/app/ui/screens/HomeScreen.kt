@@ -115,7 +115,6 @@ fun HomeScreen(
     val quickPicks by viewModel.quickPicks.collectAsState()
     val recentlyPlayed by viewModel.recentlyPlayed.collectAsState()
     val openDrawer = LocalOpenDrawer.current
-    val accountName by rememberPreference(AccountNameKey, "")
     val forgottenFavorites by viewModel.forgottenFavorites.collectAsState()
     val keepListening by viewModel.keepListening.collectAsState()
     val homePage by viewModel.homePage.collectAsState()
@@ -321,7 +320,7 @@ fun HomeScreen(
                 contentPadding = LocalPlayerAwareWindowInsets.current.asPaddingValues()
             ) {
                 item(key = "home_avatar_and_chips") {
-                    val avatarInitial = accountName.ifBlank { "F" }.firstOrNull()?.uppercase() ?: "F"
+                    val avatarInitial = accountName.orEmpty().ifBlank { "F" }.firstOrNull()?.uppercase() ?: "F"
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
