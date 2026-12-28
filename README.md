@@ -19,7 +19,7 @@
 
 | | |
 |---|---|
-| Package ID | `com.bofluxmusic.app` |
+| Package ID | `com.fluxmusic.app` |
 | Android | minSdk 26, targetSdk 36 |
 | Stack | Kotlin, Jetpack Compose |
 | Source | https://github.com/arghya-io/fluxmusix |
@@ -29,6 +29,12 @@
 1. Push the repository to GitHub and open the **Actions** tab.
 2. Run the build workflow.
 3. Download the APK from the run's artifacts and install it.
+
+## Release signing
+
+Pushing a `v*` tag builds signed release APKs. Add these repository secrets first: `SIGNING_KEY` (the `.jks` file, base64-encoded), `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
+
+For local builds, put `KEYSTORE_PATH` and the three password/alias values in `local.properties`. Without them, release builds use the debug key.
 
 ## License
 

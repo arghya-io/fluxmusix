@@ -35,7 +35,9 @@ local.properties
 captures/
 
 # --- CRITICAL SECURITY ---
+fluxmusix-release.jks
 *.jks
 *.keystore
 *.properties
 !gradle.properties
+!gradle/wrapper/gradle-wrapper.properties

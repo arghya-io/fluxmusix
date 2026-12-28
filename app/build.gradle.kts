@@ -15,16 +15,33 @@ if (localPropertiesFile.exists()) {
     localProperties.load(localPropertiesFile.inputStream())
 }
 
+// Release signing: environment variables first (CI), then local.properties.
+fun signingValue(name: String): String? =
+    System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+
+val signingNames = listOf("KEYSTORE_PATH", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD")
+val releaseSigning = signingNames.associateWith { signingValue(it) }
+// Gate on KEYSTORE_PATH so an unrelated KEY_ALIAS in a dev shell doesn't break debug builds.
+val hasReleaseSigning = releaseSigning["KEYSTORE_PATH"] != null
+if (hasReleaseSigning) {
+    val missing = releaseSigning.filterValues { it == null }.keys
+    require(missing.isEmpty()) { "Release signing is incomplete, missing: $missing" }
+    require(rootProject.file(releaseSigning.getValue("KEYSTORE_PATH")!!).isFile) {
+        "KEYSTORE_PATH does not point to a file"
+    }
+}
+
 android {
-    namespace = "com.nikhil.yt"
+    namespace = "com.fluxmusic.app"
     compileSdk = 36
 
     defaultConfig {
-    applicationId = "com.bofluxmusic.app"
+        applicationId = "com.fluxmusic.app"
         minSdk = 26
         targetSdk = 36
         versionCode = 10
-        versionName = "1.1.2 "
+        versionName = "1.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -79,13 +96,12 @@ android {
     }
 
     signingConfigs {
-        create("release") {
-            val keystoreFile = file("keystore/release.keystore")
-            if(keystoreFile.exists()) {
-                storeFile = keystoreFile
-                storePassword = System.getenv("STORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(releaseSigning.getValue("KEYSTORE_PATH")!!)
+                storePassword = releaseSigning["KEYSTORE_PASSWORD"]
+                keyAlias = releaseSigning["KEY_ALIAS"]
+                keyPassword = releaseSigning["KEY_PASSWORD"]
             }
         }
     }
@@ -98,7 +114,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("release")
+            // Debug key only for local builds without a keystore; CI tag builds refuse this.
+            signingConfig = signingConfigs.getByName(if (hasReleaseSigning) "release" else "debug")
         }
         debug {
             applicationIdSuffix = ".debug"

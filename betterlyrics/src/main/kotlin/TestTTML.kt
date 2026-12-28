@@ -1,4 +1,4 @@
-import com.nikhil.yt.betterlyrics.TTMLParser
+import com.fluxmusic.app.betterlyrics.TTMLParser
 
 fun main(args: Array<String>) {
     val ttml = """
