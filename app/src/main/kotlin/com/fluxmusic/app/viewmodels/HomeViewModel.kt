@@ -27,6 +27,8 @@ import com.fluxmusic.app.constants.YtmSyncKey
 import com.fluxmusic.app.db.MusicDatabase
 import com.fluxmusic.app.db.entities.*
 import com.fluxmusic.app.extensions.toEnum
+import com.fluxmusic.app.extensions.filterExplicit
+import com.fluxmusic.app.extensions.filterVideo
 import com.fluxmusic.app.models.SimilarRecommendation
 import com.fluxmusic.app.utils.dataStore
 import com.fluxmusic.app.utils.get
