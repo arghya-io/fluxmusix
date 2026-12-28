@@ -39,6 +39,8 @@ import com.fluxmusic.app.constants.NetworkMeteredKey
 import com.fluxmusic.app.utils.dataStore
 import com.fluxmusic.app.utils.get
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import okhttp3.OkHttpClient
@@ -149,6 +151,20 @@ constructor(
 
             val format = playbackData.format
 
+            val vd = playbackData.videoDetails
+            val fallbackQueueSong = if (vd?.title.isNullOrBlank() || (vd?.lengthSeconds?.toIntOrNull() ?: 0) <= 0) {
+                runBlocking(Dispatchers.IO) {
+                    YouTube.queue(listOf(mediaId)).getOrNull()?.firstOrNull()
+                }
+            } else null
+
+            val resolvedTitle = vd?.title?.takeIf { it.isNotBlank() }
+                ?: fallbackQueueSong?.title?.takeIf { it.isNotBlank() }
+            val resolvedDuration = vd?.lengthSeconds?.toIntOrNull()?.takeIf { it > 0 }
+                ?: fallbackQueueSong?.duration?.takeIf { it > 0 }
+            val resolvedThumb = vd?.thumbnail?.thumbnails?.lastOrNull()?.url
+                ?: fallbackQueueSong?.thumbnail
+
             database.query {
                 upsert(
                     FormatEntity(
@@ -169,14 +185,20 @@ constructor(
                 val existing = getSongByIdBlocking(mediaId)?.song
 
                 val updatedSong = if (existing != null) {
-                    if (existing.dateDownload == null) existing.copy(dateDownload = now) else existing
+                    val needsMeta = existing.title == "Unknown" || existing.title.isBlank() || existing.duration == 0
+                    existing.copy(
+                        title = if (needsMeta && resolvedTitle != null) resolvedTitle else existing.title,
+                        duration = if (needsMeta && resolvedDuration != null) resolvedDuration else existing.duration,
+                        thumbnailUrl = existing.thumbnailUrl ?: resolvedThumb,
+                        dateDownload = existing.dateDownload ?: now,
+                    )
                 } else {
                     SongEntity(
                         id = mediaId,
-                        title = playbackData.videoDetails?.title ?: "Unknown",
-                        duration = playbackData.videoDetails?.lengthSeconds?.toIntOrNull() ?: 0,
-                        thumbnailUrl = playbackData.videoDetails?.thumbnail?.thumbnails?.lastOrNull()?.url,
-                        dateDownload = now
+                        title = resolvedTitle ?: "Unknown",
+                        duration = resolvedDuration ?: 0,
+                        thumbnailUrl = resolvedThumb,
+                        dateDownload = now,
                     )
                 }
 

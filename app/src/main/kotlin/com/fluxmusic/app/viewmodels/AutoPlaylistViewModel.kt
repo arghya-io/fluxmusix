@@ -17,6 +17,8 @@ import com.fluxmusic.app.constants.HideExplicitKey
 import com.fluxmusic.app.constants.HideVideoKey
 import com.fluxmusic.app.constants.SongSortType
 import com.fluxmusic.app.db.MusicDatabase
+import com.fluxmusic.app.innertube.YouTube
+import kotlinx.coroutines.flow.first
 import com.fluxmusic.app.extensions.filterExplicit
 import com.fluxmusic.app.extensions.reversed
 import com.fluxmusic.app.extensions.toEnum
@@ -55,6 +57,40 @@ constructor(
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing = _isRefreshing.asStateFlow()
+
+    init {
+        if (playlist == "downloaded") {
+            viewModelScope.launch(Dispatchers.IO) {
+                try {
+                    val completedIds = downloadUtil.downloads.value
+                        .filterValues { it.state == Download.STATE_COMPLETED }
+                        .keys
+                    if (completedIds.isNotEmpty()) {
+                        val brokenSongs = database.allSongs().first()
+                            .filter { it.id in completedIds && (it.song.title == "Unknown" || it.song.title.isBlank() || it.song.duration == 0) }
+                        brokenSongs.chunked(20).forEach { chunk ->
+                            val fetched = YouTube.queue(chunk.map { it.id }).getOrNull().orEmpty()
+                            val byId = fetched.associateBy { it.id }
+                            database.query {
+                                chunk.forEach { broken ->
+                                    val info = byId[broken.id] ?: return@forEach
+                                    upsert(
+                                        broken.song.copy(
+                                            title = info.title.takeIf { it.isNotBlank() } ?: broken.song.title,
+                                            duration = info.duration?.takeIf { it > 0 } ?: broken.song.duration,
+                                            thumbnailUrl = broken.song.thumbnailUrl ?: info.thumbnail,
+                                        )
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } catch (e: Exception) {
+                    reportException(e)
+                }
+            }
+        }
+    }
 
     private fun AutoPlaylistSongSortType.toSongSortType(): SongSortType =
         when (this) {

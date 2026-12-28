@@ -1,22 +1,14 @@
 package com.fluxmusic.app.ui.component
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -32,21 +24,16 @@ fun FluidSlidingNavigationBar(
     pureBlack: Boolean,
     onTabSelected: (Screens) -> Unit
 ) {
-    val selectedIndex = items.indexOfFirst { it.route == currentRoute }.coerceAtLeast(0)
-
-
-    val barColor = if (pureBlack) Color.Black else MaterialTheme.colorScheme.surfaceContainer
+    val selectedIndex = items.indexOfFirst { it.route == currentRoute }
+    val activeColor = MaterialTheme.colorScheme.onSurface
+    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f)
 
     BoxWithConstraints(
-        modifier = modifier
-            .fillMaxWidth()
-            
+        modifier = modifier.fillMaxWidth()
     ) {
-        val tabWidth = maxWidth / items.size
-
         Row(
             modifier = Modifier.fillMaxSize(),
-            verticalAlignment = Alignment.Top
+            verticalAlignment = Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, item ->
                 val isSelected = selectedIndex == index
@@ -61,17 +48,16 @@ fun FluidSlidingNavigationBar(
                             onClick = { onTabSelected(item) }
                         ),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    Spacer(modifier = Modifier.height(10.dp))
-
                     Icon(
                         painter = painterResource(id = if (isSelected) item.iconIdActive else item.iconIdInactive),
                         contentDescription = stringResource(id = item.titleId),
-                        tint = if (isSelected) Color.White else Color(0xFFB3B3B3),
-                        modifier = Modifier.size(24.dp)
+                        tint = if (isSelected) activeColor else inactiveColor,
+                        modifier = Modifier.size(22.dp)
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
                     Text(
                         text = stringResource(id = item.titleId),
@@ -79,7 +65,7 @@ fun FluidSlidingNavigationBar(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (isSelected) Color.White else Color(0xFFB3B3B3)
+                        color = if (isSelected) activeColor else inactiveColor
                     )
                 }
             }

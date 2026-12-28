@@ -117,6 +117,7 @@ import com.fluxmusic.app.extensions.togglePlayPause
 import com.fluxmusic.app.innertube.models.SongItem
 import com.fluxmusic.app.innertube.models.WatchEndpoint
 import com.fluxmusic.app.models.toMediaMetadata
+import com.fluxmusic.app.playback.queues.ListQueue
 import com.fluxmusic.app.playback.queues.YouTubeQueue
 import com.fluxmusic.app.ui.component.DraggableScrollbar
 import com.fluxmusic.app.ui.component.IconButton
@@ -891,17 +892,30 @@ fun OnlinePlaylistScreen(
                                                 if (song.item.second.id == mediaMetadata?.id) {
                                                     playerConnection.player.togglePlayPause()
                                                 } else {
+                                                    val playableSongs = wrappedSongs.map { it.item.second }
+                                                    val startIdx = playableSongs.indexOfFirst { it.id == song.item.second.id }.coerceAtLeast(0)
+                                                    if (playableSongs.size > 1) {
+                                                        playerConnection.playQueue(
+                                                            ListQueue(
+                                                                title = playlist.title,
+                                                                items = playableSongs.map { it.toMediaItem() },
+                                                                startIndex = startIdx,
+                                                            )
+                                                        )
+                                                    } else {
+                                                        playerConnection.playQueue(
+                                                            YouTubeQueue(
+                                                                song.item.second.endpoint
+                                                                    ?: WatchEndpoint(
+                                                                        videoId = song.item.second.id,
+                                                                        playlistId = playlist.id,
+                                                                    ),
+                                                                song.item.second.toMediaMetadata(),
+                                                            ),
+                                                        )
+                                                    }
                                                     playerConnection.service.getAutomix(
                                                         playlistId = playlist.id
-                                                    )
-                                                    playerConnection.playQueue(
-                                                        YouTubeQueue(
-                                                            song.item.second.endpoint
-                                                                ?: WatchEndpoint(
-                                                                    videoId = song.item.second.id
-                                                                ),
-                                                            song.item.second.toMediaMetadata(),
-                                                        ),
                                                     )
                                                 }
                                             } else {

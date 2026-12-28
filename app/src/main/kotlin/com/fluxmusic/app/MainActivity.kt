@@ -684,7 +684,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    val floatingBarsBottomPadding = 8.dp
+                    val floatingBarsBottomPadding = 0.dp
                     val navVisibleHeight = if (slimNav) SlimNavBarHeight else NavigationBarHeight
 
                     val bottomNavigationBarHeight by animateDpAsState(
@@ -758,15 +758,17 @@ class MainActivity : ComponentActivity() {
                             bottomInset,
                             shouldShowNavigationBar,
                             playerBottomSheetState.isDismissed,
+                            currentRoute,
                         ) {
                             var bottom = bottomInset
                             if (shouldShowNavigationBar && !useRail) bottom += getBottomNavPadding()
                             if (!playerBottomSheetState.isDismissed) bottom += MiniPlayerHeight
+                            val topBarOffset = if (currentRoute == Screens.Home.route) 0.dp else AppBarHeight
                             windowsInsets
                                 .only((if(useRail) {
                                     WindowInsetsSides.Right
                                 } else WindowInsetsSides.Horizontal) + WindowInsetsSides.Top)
-                                .add(WindowInsets(top = AppBarHeight, bottom = bottom))
+                                .add(WindowInsets(top = topBarOffset, bottom = bottom))
                         }
 
                     appBarScrollBehavior(
@@ -893,9 +895,10 @@ class MainActivity : ComponentActivity() {
 
                     var shouldShowTopBar by rememberSaveable { mutableStateOf(false) }
 
-                    LaunchedEffect(navBackStackEntry) {
+                    LaunchedEffect(navBackStackEntry, active) {
+                        val route = navBackStackEntry?.destination?.route
                         shouldShowTopBar =
-                            !active && navBackStackEntry?.destination?.route in topLevelScreens && navBackStackEntry?.destination?.route != "settings"
+                            !active && route in topLevelScreens && route != Screens.Home.route && route != "settings"
                     }
 
                     val coroutineScope = rememberCoroutineScope()
@@ -1000,6 +1003,7 @@ class MainActivity : ComponentActivity() {
                         LocalSyncUtils provides syncUtils,
                         LocalBottomSheetPageState provides bottomSheetPageState,
                         LocalMenuState provides menuState,
+                        LocalOpenDrawer provides { coroutineScope.launch { drawerState.open() } },
                     ) {
                         ModalNavigationDrawer(
                             drawerState = drawerState,
@@ -1007,7 +1011,7 @@ class MainActivity : ComponentActivity() {
                             drawerContent = {
                                 ModalDrawerSheet(
                                     drawerContainerColor = if (pureBlack) Color(0xFF121212) else MaterialTheme.colorScheme.surfaceContainerLow,
-                                    drawerContentColor = Color.White,
+                                    drawerContentColor = MaterialTheme.colorScheme.onSurface,
                                 ) {
                                     val displayName = accountName.ifBlank { "FluxMusix" }
                                     val avatarInitial = displayName.firstOrNull()?.uppercase() ?: "F"
@@ -1041,30 +1045,30 @@ class MainActivity : ComponentActivity() {
                                                 text = displayName,
                                                 style = MaterialTheme.typography.titleMedium,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                                color = MaterialTheme.colorScheme.onSurface,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
                                                 text = "View account",
                                                 style = MaterialTheme.typography.bodySmall,
-                                                color = Color(0xFFB3B3B3),
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                             )
                                         }
                                     }
 
                                     HorizontalDivider(
-                                        color = Color.White.copy(alpha = 0.1f),
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                         modifier = Modifier.padding(bottom = 8.dp)
                                     )
 
                                     val drawerItemColors = NavigationDrawerItemDefaults.colors(
                                         unselectedContainerColor = Color.Transparent,
-                                        selectedContainerColor = Color.White.copy(alpha = 0.08f),
-                                        unselectedIconColor = Color.White,
-                                        selectedIconColor = Color.White,
-                                        unselectedTextColor = Color.White,
-                                        selectedTextColor = Color.White,
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        unselectedIconColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        unselectedTextColor = MaterialTheme.colorScheme.onSurface,
+                                        selectedTextColor = MaterialTheme.colorScheme.onSecondaryContainer,
                                     )
 
                                     NavigationDrawerItem(
@@ -1502,7 +1506,24 @@ class MainActivity : ComponentActivity() {
                                             FluidSlidingNavigationBar(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
-                                                    .background(Brush.verticalGradient(listOf(Color(0xE6000000), Color.Black, Color.Black)))
+                                                    .background(
+                                                        Brush.verticalGradient(
+                                                            if (useDarkTheme) {
+                                                                listOf(
+                                                                    Color.Transparent,
+                                                                    Color.Black.copy(alpha = 0.72f),
+                                                                    Color.Black.copy(alpha = 0.94f),
+                                                                )
+                                                            } else {
+                                                                val lightSurface = MaterialTheme.colorScheme.surface
+                                                                listOf(
+                                                                    Color.Transparent,
+                                                                    lightSurface.copy(alpha = 0.78f),
+                                                                    lightSurface.copy(alpha = 0.96f),
+                                                                )
+                                                            }
+                                                        )
+                                                    )
                                                     .padding(bottom = bottomInset + floatingBarsBottomPadding)
                                                     .fillMaxWidth()
                                                     .height(navVisibleHeight),
@@ -1810,3 +1831,4 @@ val LocalPlayerAwareWindowInsets =
     compositionLocalOf<WindowInsets> { error("No WindowInsets provided") }
 val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
+val LocalOpenDrawer = compositionLocalOf<() -> Unit> { {} }
