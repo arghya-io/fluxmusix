@@ -33,3 +33,11 @@
 ## License
 
 GPL-3.0. See [NOTICE](NOTICE).
+
+## Support Development
+
+Voluntary support for ongoing UI updates and maintenance: [GitHub Sponsors](https://github.com/sponsors/arghya-io)
+
+## Disclaimer
+
+FluxMusix is not affiliated with, funded, authorized, or endorsed by YouTube, Google LLC, or any of its subsidiaries. All trademarks belong to their respective owners.

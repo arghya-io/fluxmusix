@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.screens.settings
 
 import com.nikhil.yt.ui.component.FluxMusixLoader
@@ -392,7 +400,7 @@ fun UpdateScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             latestVersion?.let { latest ->
-                                if (latest != BuildConfig.VERSION_NAME) {
+                                if (com.nikhil.yt.utils.compareVersions(latest, BuildConfig.VERSION_NAME) > 0) {
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         text = stringResource(R.string.latest_version_format, latest),
@@ -449,6 +457,8 @@ fun UpdateScreen(
                     }
                 )
             }
+
+            item { UpdateInstallSection(latestVersion) }
 
             item {
                 Spacer(modifier = Modifier.height(8.dp))

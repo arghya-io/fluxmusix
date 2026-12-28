@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.component
 
 import android.annotation.SuppressLint
@@ -144,7 +152,7 @@ fun LyricsImageCard(
     val density = LocalDensity.current
     val (useSystemFont) = rememberPreference(UseSystemFontKey, defaultValue = false)
     val lyricsFontFamily = remember(useSystemFont) {
-        if (useSystemFont) null else FontFamily(Font(R.font.sfprodisplaybold))
+        if (useSystemFont) null else com.nikhil.yt.ui.theme.AppFontFamily
     }
 
     val cardSizeDp = 340.dp

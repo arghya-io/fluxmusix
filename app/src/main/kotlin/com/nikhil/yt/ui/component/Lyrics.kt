@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.component
 
 import android.annotation.SuppressLint
@@ -439,7 +447,7 @@ fun Lyrics(
     val lyricsLineSpacing by rememberPreference(LyricsLineSpacingKey, 1.3f)
     val useSystemFont by rememberPreference(UseSystemFontKey, false)
     val lyricsFontFamily = remember(useSystemFont) {
-        if (useSystemFont) null else FontFamily(Font(R.font.sfprodisplaybold))
+        if (useSystemFont) null else com.nikhil.yt.ui.theme.AppFontFamily
     }
 
     val verticalLineSpacing = with(LocalDensity.current) {

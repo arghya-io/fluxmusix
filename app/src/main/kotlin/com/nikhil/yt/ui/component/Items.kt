@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.component
 
 import androidx.compose.foundation.border
@@ -199,7 +207,7 @@ fun GridItem(
     Column(
         modifier = if (fillMaxWidth) {
             modifier
-                .padding(5.dp).clip(RoundedCornerShape(22.dp)).background(MaterialTheme.colorScheme.surfaceContainer).border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(22.dp)).padding(7.dp)
+                .padding(12.dp)
                 .fillMaxWidth()
         } else {
             modifier

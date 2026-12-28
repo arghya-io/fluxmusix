@@ -1,3 +1,10 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
 package com.nikhil.yt.playback
 
 import androidx.media3.common.C

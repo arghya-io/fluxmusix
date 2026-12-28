@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.screens
 
 import androidx.activity.compose.BackHandler
@@ -328,6 +336,12 @@ fun HomeScreen(
 
 
             quickPicks?.takeIf { it.isNotEmpty() }?.let { picks ->
+                item {
+                    NavigationTitle(
+                        title = "Start listening",
+                        label = "Jump into a session based on your tastes",
+                    )
+                }
                 item {
                     QuickPicksListSection(
                         quickPicks = picks,

@@ -1,5 +1,14 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.player
 
+import androidx.compose.ui.draw.drawWithContent
 import com.nikhil.yt.ui.component.FluxMusixLoader
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
@@ -137,15 +146,25 @@ private fun NewMiniPlayer(
                 .fillMaxWidth()
                 .height(64.dp)
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
-                .clip(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(8.dp))
                 .background(
                     color = MaterialTheme.colorScheme.surfaceContainer
                 )
                 .border(
                     width = 1.dp,
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(20.dp)
+                    shape = RoundedCornerShape(8.dp)
                 )
+                .drawWithContent {
+                    drawContent()
+                    val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+                    val bar = 2.dp.toPx()
+                    drawRect(
+                        color = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+                        topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - bar),
+                        size = androidx.compose.ui.geometry.Size(size.width * progress, bar),
+                    )
+                }
         ) {
             FloatingMiniPlayerContent(
                 pureBlack = pureBlack,

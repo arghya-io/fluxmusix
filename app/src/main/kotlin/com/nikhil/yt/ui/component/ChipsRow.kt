@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.component
 
 import android.annotation.SuppressLint
@@ -90,7 +98,12 @@ fun <E> ChipsRow(
                 shape = RoundedCornerShape(50),
                 border = null,
                 colors = FilterChipDefaults.filterChipColors(
-                    containerColor = containerColor,
+                    containerColor = Color(0xFF2A2A2A),
+                    labelColor = Color.White,
+                    iconColor = Color.White,
+                    selectedContainerColor = Color(0xFF00E5FF),
+                    selectedLabelColor = Color(0xFF0B0D12),
+                    selectedLeadingIconColor = Color(0xFF0B0D12),
                 ),
             )
 
@@ -203,7 +216,12 @@ fun <Int> ChoiceChipsRow(
                         label = { Text(label) },
                         selected = currentValue == value,
                         colors = FilterChipDefaults.filterChipColors(
-                            containerColor = containerColor,
+                            containerColor = Color(0xFF2A2A2A),
+                            labelColor = Color.White,
+                            iconColor = Color.White,
+                            selectedContainerColor = Color(0xFF00E5FF),
+                            selectedLabelColor = Color(0xFF0B0D12),
+                            selectedLeadingIconColor = Color(0xFF0B0D12),
                         ),
                         onClick = { onValueUpdate(value) },
                         shape = RoundedCornerShape(50),

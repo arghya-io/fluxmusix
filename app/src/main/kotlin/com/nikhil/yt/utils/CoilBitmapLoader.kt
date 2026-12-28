@@ -1,4 +1,12 @@
-package com.nikhil.yt.utils
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
+ package com.nikhil.yt.utils
 
 import android.content.Context
 import android.graphics.Bitmap

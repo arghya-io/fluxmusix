@@ -1,3 +1,8 @@
+/*
+ * Velune - by Nikhil
+ * Licensed Under GPL-3.0
+ */
+
 package com.nikhil.yt.utils
 
 import com.nikhil.yt.db.MusicDatabase

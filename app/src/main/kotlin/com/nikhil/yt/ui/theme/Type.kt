@@ -1,5 +1,14 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.theme
 
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
@@ -124,7 +133,16 @@ private fun buildTypography(fontFamily: FontFamily) =
         )
     )
 
-private val AppFontFamily = FontFamily(Font(R.font.poppins))
+val AppFontFamily = FontFamily(
+    Font(R.font.ubuntu_light, FontWeight.Light, FontStyle.Normal),
+    Font(R.font.ubuntu_lightitalic, FontWeight.Light, FontStyle.Italic),
+    Font(R.font.ubuntu_regular, FontWeight.Normal, FontStyle.Normal),
+    Font(R.font.ubuntu_italic, FontWeight.Normal, FontStyle.Italic),
+    Font(R.font.ubuntu_medium, FontWeight.Medium, FontStyle.Normal),
+    Font(R.font.ubuntu_mediumitalic, FontWeight.Medium, FontStyle.Italic),
+    Font(R.font.ubuntu_bold, FontWeight.Bold, FontStyle.Normal),
+    Font(R.font.ubuntu_bolditalic, FontWeight.Bold, FontStyle.Italic),
+)
 val AppTypography = buildTypography(AppFontFamily)
 val SystemTypography = buildTypography(FontFamily.Default)
 

@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.utils
 
 import android.content.Context
@@ -31,7 +39,8 @@ class UpdateCheckWorker(
             if (updateChannel == UpdateChannel.NIGHTLY) return Result.success()
 
             Updater.getLatestVersionName().onSuccess { latestVersion ->
-                if (latestVersion != BuildConfig.VERSION_NAME) {
+                val skipped = applicationContext.dataStore.data.first()[com.nikhil.yt.utils.SkippedUpdateVersionsKey].orEmpty()
+                if (com.nikhil.yt.utils.compareVersions(latestVersion, BuildConfig.VERSION_NAME) > 0 && latestVersion !in skipped) {
                     UpdateNotificationManager.notifyIfNewVersion(applicationContext, latestVersion)
                 }
             }

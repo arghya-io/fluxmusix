@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt
 
 import androidx.compose.ui.unit.sp
@@ -1393,17 +1401,8 @@ class MainActivity : ComponentActivity() {
                                             FluidSlidingNavigationBar(
                                                 modifier = Modifier
                                                     .align(Alignment.BottomCenter)
-                                                    .padding(
-                                                        start = 12.dp,
-                                                        end = 12.dp,
-                                                        bottom = bottomInset + floatingBarsBottomPadding,
-                                                    )
-                                                    .border(
-                                                        width = 1.dp,
-                                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f),
-                                                        shape = RoundedCornerShape(24.dp)
-                                                    )
-                                                    .clip(RoundedCornerShape(24.dp))
+                                                    .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000), Color.Black)))
+                                                    .padding(bottom = bottomInset + floatingBarsBottomPadding)
                                                     .fillMaxWidth()
                                                     .height(navVisibleHeight),
                                                 items = navigationItems,

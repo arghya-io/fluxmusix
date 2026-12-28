@@ -1,3 +1,9 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
 package com.nikhil.yt.ui.component
 
 import androidx.compose.material3.MaterialTheme

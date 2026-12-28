@@ -39,34 +39,12 @@ fun FluidSlidingNavigationBar(
 
     BoxWithConstraints(
         modifier = modifier
-            .clip(RoundedCornerShape(28.dp))
             .fillMaxWidth()
             .height(80.dp)
-            .background(barColor)
+            
     ) {
         val tabWidth = maxWidth / items.size
 
-        val pillWidth = 48.dp
-        val pillHeight = 32.dp
-
-        val indicatorOffset by animateDpAsState(
-            targetValue = (tabWidth * selectedIndex) + ((tabWidth - pillWidth) / 2),
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioNoBouncy,
-                stiffness = Spring.StiffnessLow
-            ),
-            label = "PillSlider"
-        )
-        Box(
-            modifier = Modifier
-                .offset(x = indicatorOffset, y = 14.dp)
-                .width(pillWidth)
-                .height(pillHeight)
-                .background(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = CircleShape
-                )
-        )
         Row(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.Top
@@ -90,7 +68,7 @@ fun FluidSlidingNavigationBar(
                     Icon(
                         painter = painterResource(id = if (isSelected) item.iconIdActive else item.iconIdInactive),
                         contentDescription = stringResource(id = item.titleId),
-                        tint = if (isSelected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = if (isSelected) Color.White else Color(0xFFB3B3B3),
                         modifier = Modifier.size(24.dp)
                     )
 
@@ -101,7 +79,8 @@ fun FluidSlidingNavigationBar(
                         fontSize = 12.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        color = if (isSelected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (isSelected) Color.White else Color(0xFFB3B3B3)
                     )
                 }
             }

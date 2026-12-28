@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.ui.screens
 
 import androidx.compose.runtime.rememberCoroutineScope
@@ -945,34 +953,13 @@ fun QuickPicksListSection(
 ) {
     val distinctQuickPicks = remember(quickPicks) { quickPicks.distinctBy { it.id } }
     // Split into pages of 4 songs each
-    val pages = remember(distinctQuickPicks) { distinctQuickPicks.chunked(4) }
+    val pages = remember(distinctQuickPicks) { distinctQuickPicks.chunked(3) }
     val pagerState = androidx.compose.foundation.pager.rememberPagerState { pages.size }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Quick picks",
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Play all",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f))
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-
         androidx.compose.foundation.pager.HorizontalPager(
             state = pagerState,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(end = 40.dp),
             modifier = Modifier.fillMaxWidth()
         ) { pageIndex ->
             val pageSongs = pages.getOrNull(pageIndex) ?: emptyList()

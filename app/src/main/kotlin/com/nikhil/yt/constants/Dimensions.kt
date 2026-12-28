@@ -1,3 +1,11 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
+
+
+
 package com.nikhil.yt.constants
 
 import androidx.compose.animation.core.Spring
@@ -27,8 +35,8 @@ val SmallGridThumbnailHeight = 104.dp
 val GridThumbnailHeight = 128.dp
 val AlbumThumbnailSize = 144.dp
 
-val ThumbnailCornerRadius = 12.dp
-val GridThumbnailCornerRadius = 16.dp
+val ThumbnailCornerRadius = 4.dp
+val GridThumbnailCornerRadius = 6.dp
 
 val PlayerHorizontalPadding = 32.dp
 

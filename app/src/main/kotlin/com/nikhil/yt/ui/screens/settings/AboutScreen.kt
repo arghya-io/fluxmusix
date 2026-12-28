@@ -1,3 +1,8 @@
+/*
+ * Velune - by Nikhil
+ * Nikhil
+ * Licensed Under GPL-3.0
+ */
 package com.nikhil.yt.ui.screens.settings
 
 import androidx.compose.foundation.Image
@@ -50,6 +55,10 @@ fun AboutScreen(
         AboutCard("Open-source license", "GPL-3.0") {
             uri.openUri("https://github.com/arghya-io/fluxmusix/blob/main/NOTICE")
         }
+        AboutCard("Support Development", "Voluntary support for ongoing UI updates and maintenance") {
+            uri.openUri("https://github.com/sponsors/arghya-io")
+        }
+        Text("FluxMusix is not affiliated with, funded, authorized, or endorsed by YouTube, Google LLC, or any of its subsidiaries. All trademarks belong to their respective owners.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
     TopAppBar(
         title = { Text("About") },
