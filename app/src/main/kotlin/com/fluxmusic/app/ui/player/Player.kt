@@ -58,6 +58,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.fluxmusic.app.utils.makeTimeString
+import androidx.media3.common.Player.REPEAT_MODE_ONE
+import androidx.media3.common.Player.REPEAT_MODE_OFF
+import androidx.media3.common.Player.REPEAT_MODE_ALL
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.fadeIn
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
@@ -693,65 +708,52 @@ fun BottomSheetPlayer(
             }
 
             else -> {
-                if (playerDesignStyle == PlayerDesignStyle.V5) {
-                    enrichedMetadata?.let { metadata ->
-                        MetroPlayerContent(
-                            mediaMetadata = metadata,
-                            sliderPosition = sliderPosition,
-                            positionMs = position,
-                            durationMs = duration,
-                            textColor = TextBackgroundColor,
-                            liked = currentSongLiked,
-                            playerConnection = playerConnection,
-                            onToggleLike = playerConnection::toggleLike,
-                            onExpandQueue = queueSheetState::expandSoft,
-                            onMenuClick = {
-                                menuState.show {
-                                    PlayerMenu(
-                                        mediaMetadata = metadata,
-                                        navController = navController,
-                                        playerBottomSheetState = state,
-                                        onShowDetailsDialog = {
-                                            bottomSheetPageState.show { ShowMediaInfo(metadata.id) }
-                                        },
-                                        onDismiss = menuState::dismiss,
-                                        onShowLyrics = { lyricsSheetState.expandSoft() },
-                                        onShowQueue = { queueSheetState.expandSoft() },
-                                        onSleepTimer = { showSleepTimerDialog = true },
-                                    )
-                                }
-                            },
-                            context = context,
-                            bottomPadding = dynamicQueuePeekHeight
-
-                        )
-                    }
-
-                } else {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier =
-                            Modifier
-                                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Horizontal))
-                                .padding(bottom = queueSheetState.collapsedBound),
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.weight(1f),
-                        ) {
-                            Thumbnail(
-                                sliderPositionProvider = { sliderPosition },
-                                modifier = Modifier.nestedScroll(state.preUpPostDownNestedScrollConnection),
-                                isPlayerExpanded = state.isExpanded
-                            )
-                        }
-
-                        enrichedMetadata?.let {
-                            controlsContent(it)
-                        }
-
-                        Spacer(Modifier.height(30.dp))
-                    }
+                enrichedMetadata?.let { metadata ->
+                    SpotifyPlayerContent(
+                        mediaMetadata = metadata,
+                        sliderPosition = sliderPosition,
+                        onSliderPositionChange = { sliderPosition = it },
+                        onSliderPositionChangeFinished = {
+                            sliderPosition?.let { pos ->
+                                playerConnection.player.seekTo(pos)
+                                position = pos
+                            }
+                            sliderPosition = null
+                        },
+                        positionMs = position,
+                        durationMs = duration,
+                        textColor = TextBackgroundColor,
+                        accentColor = MaterialTheme.colorScheme.primary,
+                        cardTintColor = gradientColors.firstOrNull()?.copy(alpha = 0.45f)
+                            ?: MaterialTheme.colorScheme.surfaceContainerHigh,
+                        liked = currentSongLiked,
+                        repeatMode = repeatMode,
+                        sleepTimerActive = sleepTimerEnabled,
+                        playerConnection = playerConnection,
+                        navController = navController,
+                        onCollapse = state::collapseSoft,
+                        onToggleLike = playerConnection::toggleLike,
+                        onOpenSleepTimer = { showSleepTimerDialog = true },
+                        onOpenLyrics = { lyricsSheetState.expandSoft() },
+                        onExpandQueue = queueSheetState::expandSoft,
+                        onMenuClick = {
+                            menuState.show {
+                                PlayerMenu(
+                                    mediaMetadata = metadata,
+                                    navController = navController,
+                                    playerBottomSheetState = state,
+                                    onShowDetailsDialog = {
+                                        bottomSheetPageState.show { ShowMediaInfo(metadata.id) }
+                                    },
+                                    onDismiss = menuState::dismiss,
+                                    onShowLyrics = { lyricsSheetState.expandSoft() },
+                                    onShowQueue = { queueSheetState.expandSoft() },
+                                    onSleepTimer = { showSleepTimerDialog = true },
+                                )
+                            }
+                        },
+                        context = context,
+                    )
                 }
             }
         }
@@ -1113,16 +1115,711 @@ private fun MetroPlayerContent(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SpotifyPlayerContent(
+    mediaMetadata: MediaMetadata,
+    sliderPosition: Long?,
+    onSliderPositionChange: (Long) -> Unit,
+    onSliderPositionChangeFinished: () -> Unit,
+    positionMs: Long,
+    durationMs: Long,
+    textColor: Color,
+    accentColor: Color,
+    cardTintColor: Color,
+    liked: Boolean,
+    repeatMode: Int,
+    sleepTimerActive: Boolean,
+    playerConnection: com.fluxmusic.app.playback.PlayerConnection,
+    navController: NavController,
+    onCollapse: () -> Unit,
+    onToggleLike: () -> Unit,
+    onOpenSleepTimer: () -> Unit,
+    onOpenLyrics: () -> Unit,
+    onExpandQueue: () -> Unit,
+    onMenuClick: () -> Unit,
+    context: Context,
+) {
+    val isPlaying by playerConnection.isPlaying.collectAsState()
+    val playbackState by playerConnection.playbackState.collectAsState()
+    val isLoading = playbackState == STATE_BUFFERING
+    val canSkipPrevious by playerConnection.canSkipPrevious.collectAsState()
+    val canSkipNext by playerConnection.canSkipNext.collectAsState()
+    val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
+    val queueTitle by playerConnection.queueTitle.collectAsState()
 
+    var statusBannerText by remember { mutableStateOf<String?>(null) }
+    var statusBannerSeq by remember { mutableIntStateOf(0) }
+    var showConnectSheet by remember { mutableStateOf(false) }
 
+    LaunchedEffect(statusBannerSeq) {
+        if (statusBannerSeq > 0) {
+            kotlinx.coroutines.delay(1800)
+            statusBannerText = null
+        }
+    }
 
+    fun showStatus(msg: String) {
+        statusBannerText = msg
+        statusBannerSeq += 1
+    }
 
+    val scrollState = rememberScrollState()
+    val artScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPlaying) 1f else 0.94f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessLow
+        ),
+        label = "spotifyArtScale"
+    )
+    val likeScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (liked) 1.15f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+        ),
+        label = "spotifyLikeScale"
+    )
+    val playInteractionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val isPlayPressed by playInteractionSource.collectIsPressedAsState()
+    val playScale by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (isPlayPressed) 0.90f else 1f,
+        animationSpec = androidx.compose.animation.core.spring(
+            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+        ),
+        label = "spotifyPlayScale"
+    )
 
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))
+        ) {
+            // Sticky Spotify-style Top Bar: [Chevron Down] [Playing from ...] [3-dots]
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(onClick = onCollapse) {
+                    Icon(
+                        painter = painterResource(R.drawable.expand_more),
+                        contentDescription = "Collapse player",
+                        tint = textColor,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
 
+                Column(
+                    modifier = Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = "PLAYING FROM",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = textColor.copy(alpha = 0.65f),
+                        maxLines = 1
+                    )
+                    Text(
+                        text = queueTitle?.takeIf { it.isNotBlank() }
+                            ?: mediaMetadata.album?.title?.takeIf { it.isNotBlank() }
+                            ?: "FluxMusix",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = textColor,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
 
+                IconButton(onClick = onMenuClick) {
+                    Icon(
+                        painter = painterResource(R.drawable.more_vert),
+                        contentDescription = "More options",
+                        tint = textColor,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+            }
 
+            // Scrollable Player Body + Lyrics Preview & Artist Cards
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .padding(horizontal = 24.dp)
+                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Spacer(modifier = Modifier.height(12.dp))
 
+                // Album Artwork with swipe left/right to skip
+                var dragAccum by remember { mutableFloatStateOf(0f) }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                        .graphicsLayer {
+                            scaleX = artScale
+                            scaleY = artScale
+                        }
+                        .clip(RoundedCornerShape(14.dp))
+                        .pointerInput(mediaMetadata.id) {
+                            detectHorizontalDragGestures(
+                                onDragEnd = {
+                                    if (dragAccum < -120f && canSkipNext) {
+                                        playerConnection.seekToNext()
+                                        showStatus("Skipped to next")
+                                    } else if (dragAccum > 120f && canSkipPrevious) {
+                                        playerConnection.seekToPrevious()
+                                        showStatus("Previous track")
+                                    }
+                                    dragAccum = 0f
+                                },
+                                onDragCancel = { dragAccum = 0f },
+                                onHorizontalDrag = { _, dragAmount -> dragAccum += dragAmount }
+                            )
+                        }
+                ) {
+                    coil3.compose.AsyncImage(
+                        model = mediaMetadata.thumbnailUrl?.toHighResThumbnail(),
+                        contentDescription = "Album Art",
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
 
+                Spacer(modifier = Modifier.height(24.dp))
 
+                // Track Title, Artist & Spotify-style (+) / (✓) Like Circle
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = mediaMetadata.title ?: "Unknown",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = textColor,
+                            maxLines = 1,
+                            modifier = Modifier.basicMarquee()
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        val artistText = mediaMetadata.artists.joinToString { it.name }.ifBlank { "Unknown Artist" }
+                        Text(
+                            text = artistText,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = textColor.copy(alpha = 0.72f),
+                            maxLines = 1,
+                            modifier = Modifier
+                                .basicMarquee()
+                                .clickable {
+                                    mediaMetadata.artists.firstOrNull()?.id?.let { artistId ->
+                                        onCollapse()
+                                        navController.navigate("artist/$artistId")
+                                    }
+                                }
+                        )
+                    }
 
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .graphicsLayer {
+                                scaleX = likeScale
+                                scaleY = likeScale
+                            }
+                            .clip(androidx.compose.foundation.shape.CircleShape)
+                            .background(if (liked) accentColor else Color.Transparent)
+                            .clickable {
+                                onToggleLike()
+                                showStatus(if (liked) "Removed from Liked Songs" else "Added to Liked Songs")
+                            }
+                    ) {
+                        Icon(
+                            painter = painterResource(if (liked) R.drawable.check else R.drawable.add_circle),
+                            contentDescription = if (liked) "Liked" else "Like",
+                            tint = if (liked) Color.White else textColor,
+                            modifier = Modifier.size(if (liked) 22.dp else 32.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Clean Spotify Straight Seekbar
+                val displayPos = (sliderPosition ?: positionMs).coerceAtLeast(0L)
+                val safeDuration = durationMs.coerceAtLeast(1L)
+                Slider(
+                    value = displayPos.toFloat().coerceIn(0f, safeDuration.toFloat()),
+                    valueRange = 0f..safeDuration.toFloat(),
+                    onValueChange = { onSliderPositionChange(it.toLong()) },
+                    onValueChangeFinished = onSliderPositionChangeFinished,
+                    colors = SliderDefaults.colors(
+                        thumbColor = textColor,
+                        activeTrackColor = textColor,
+                        inactiveTrackColor = textColor.copy(alpha = 0.24f),
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = makeTimeString(displayPos),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = textColor.copy(alpha = 0.72f)
+                    )
+                    Text(
+                        text = makeTimeString(durationMs.coerceAtLeast(0L)),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = textColor.copy(alpha = 0.72f)
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                // Primary Spotify Transport Row: Shuffle | Prev | White Circle Play/Pause | Next | Sleep Timer
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Shuffle with active dot
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(
+                            onClick = {
+                                val nextState = !shuffleModeEnabled
+                                playerConnection.player.shuffleModeEnabled = nextState
+                                showStatus(if (nextState) "Shuffle On" else "Shuffle Off")
+                            }
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.shuffle),
+                                contentDescription = "Shuffle",
+                                tint = if (shuffleModeEnabled) accentColor else textColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (shuffleModeEnabled) accentColor else Color.Transparent)
+                        )
+                    }
+
+                    // Previous
+                    IconButton(
+                        onClick = { playerConnection.seekToPrevious() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.skip_previous),
+                            contentDescription = "Previous",
+                            tint = textColor.copy(alpha = if (canSkipPrevious) 1f else 0.45f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+
+                    // Large White Circular Spotify Play / Pause
+                    Surface(
+                        onClick = {
+                            if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                                playerConnection.player.seekTo(0, 0)
+                                playerConnection.player.playWhenReady = true
+                            } else {
+                                playerConnection.player.togglePlayPause()
+                            }
+                        },
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = Color.White,
+                        interactionSource = playInteractionSource,
+                        modifier = Modifier
+                            .size(68.dp)
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
+                    ) {
+                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                            if (isLoading) {
+                                com.fluxmusic.app.ui.component.FluxMusixLoader(size = 26.dp)
+                            } else {
+                                Icon(
+                                    painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(32.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Next
+                    IconButton(
+                        onClick = { playerConnection.seekToNext() },
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.skip_next),
+                            contentDescription = "Next",
+                            tint = textColor.copy(alpha = if (canSkipNext) 1f else 0.45f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+
+                    // Sleep Timer
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        IconButton(onClick = onOpenSleepTimer) {
+                            Icon(
+                                painter = painterResource(R.drawable.timer),
+                                contentDescription = "Sleep timer",
+                                tint = if (sleepTimerActive) accentColor else textColor.copy(alpha = 0.85f),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(4.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(if (sleepTimerActive) accentColor else Color.Transparent)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Bottom Utility Row: [Connect / Volume]  ...  [Repeat] [Share] [Queue]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(onClick = { showConnectSheet = true }) {
+                        Icon(
+                            painter = painterResource(R.drawable.volume_up),
+                            contentDescription = "Audio output & volume",
+                            tint = textColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.weight(1f))
+
+                    IconButton(
+                        onClick = {
+                            val nextMode = when (repeatMode) {
+                                REPEAT_MODE_OFF -> REPEAT_MODE_ALL
+                                REPEAT_MODE_ALL -> REPEAT_MODE_ONE
+                                else -> REPEAT_MODE_OFF
+                            }
+                            playerConnection.player.repeatMode = nextMode
+                            showStatus(
+                                when (nextMode) {
+                                    REPEAT_MODE_ALL -> "Repeat All"
+                                    REPEAT_MODE_ONE -> "Repeat One"
+                                    else -> "Repeat Off"
+                                }
+                            )
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(
+                                when (repeatMode) {
+                                    REPEAT_MODE_ONE -> R.drawable.repeat_one_on
+                                    REPEAT_MODE_ALL -> R.drawable.repeat_on
+                                    else -> R.drawable.repeat
+                                }
+                            ),
+                            contentDescription = "Repeat",
+                            tint = if (repeatMode != REPEAT_MODE_OFF) accentColor else textColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    IconButton(
+                        onClick = {
+                            val intent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_TEXT, "https://music.youtube.com/watch?v=${mediaMetadata.id}")
+                            }
+                            context.startActivity(android.content.Intent.createChooser(intent, null))
+                        }
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.share),
+                            contentDescription = "Share",
+                            tint = textColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+
+                    IconButton(onClick = onExpandQueue) {
+                        Icon(
+                            painter = painterResource(R.drawable.queue_music),
+                            contentDescription = "Queue",
+                            tint = textColor.copy(alpha = 0.85f),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Scrollable Lyrics Preview Card (Spotify-style)
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = cardTintColor,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenLyrics() }
+                ) {
+                    Column(modifier = Modifier.padding(18.dp)) {
+                        Text(
+                            text = "Lyrics preview",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = Color.White
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Tap to view full synced lyrics for ${mediaMetadata.title ?: "this track"}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = Color.White.copy(alpha = 0.85f),
+                            maxLines = 3,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Surface(
+                            onClick = onOpenLyrics,
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.White
+                        ) {
+                            Text(
+                                text = "Show lyrics",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = Color.Black,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Scrollable About the Artist Card
+                mediaMetadata.artists.firstOrNull()?.let { primaryArtist ->
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                primaryArtist.id?.let { artistId ->
+                                    onCollapse()
+                                    navController.navigate("artist/$artistId")
+                                }
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "About the artist",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = primaryArtist.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                            if (primaryArtist.id != null) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onCollapse()
+                                        navController.navigate("artist/${primaryArtist.id}")
+                                    },
+                                    shape = RoundedCornerShape(20.dp)
+                                ) {
+                                    Text("View Artist")
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(36.dp))
+            }
+        }
+
+        // Animated Feedback Toast Pill ("Shuffle On", "Shuffle Off", "Repeat One", etc.)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = statusBannerText != null,
+            enter = fadeIn() + androidx.compose.animation.slideInVertically(initialOffsetY = { it / 2 }),
+            exit = fadeOut() + androidx.compose.animation.slideOutVertically(targetOffsetY = { it / 2 }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))
+                .padding(bottom = 24.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.inverseSurface,
+                shadowElevation = 6.dp
+            ) {
+                Text(
+                    text = statusBannerText.orEmpty(),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.inverseOnSurface,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+
+    // Connect / Audio Output Bottom Sheet with working AudioManager.STREAM_MUSIC Volume Slider
+    if (showConnectSheet) {
+        val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
+        val maxVol = remember { audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
+        var currentVol by remember {
+            mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat())
+        }
+
+        ModalBottomSheet(
+            onDismissRequest = { showConnectSheet = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom))
+            ) {
+                Text(
+                    text = "Connect & Audio",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "This phone",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = mediaMetadata.title ?: "Playing",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            painter = painterResource(R.drawable.volume_up),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Media Volume",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "${((currentVol / maxVol) * 100).toInt()}%",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
+                Slider(
+                    value = currentVol,
+                    valueRange = 0f..maxVol.toFloat(),
+                    onValueChange = { v ->
+                        currentVol = v
+                        audioManager.setStreamVolume(
+                            android.media.AudioManager.STREAM_MUSIC,
+                            v.toInt().coerceIn(0, maxVol),
+                            0
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                FilledTonalButton(
+                    onClick = {
+                        showConnectSheet = false
+                        try {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS).apply {
+                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            )
+                        } catch (_: Exception) {}
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.bluetooth),
+                        contentDescription = null,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Find Bluetooth devices")
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
 

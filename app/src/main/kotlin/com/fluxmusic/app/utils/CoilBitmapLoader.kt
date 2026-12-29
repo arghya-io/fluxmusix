@@ -9,7 +9,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
-import androidx.core.graphics.createBitmap
 import androidx.media3.common.util.BitmapLoader
 import coil3.imageLoader
 import coil3.request.ErrorResult
@@ -22,6 +21,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.roundToInt
@@ -34,21 +34,16 @@ class CoilBitmapLoader(
 
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
-            try {
-                if (data.isEmpty()) throw IllegalArgumentException("Empty image data")
-                BitmapFactory.decodeByteArray(data, 0, data.size)
-                    ?: throw IllegalStateException("Could not decode image data")
-            } catch (e: Exception) {
-                reportException(e)
-                createBitmap(64, 64)
-            }
+            if (data.isEmpty()) throw IllegalArgumentException("Empty image data")
+            BitmapFactory.decodeByteArray(data, 0, data.size)
+                ?: throw IllegalStateException("Could not decode image data")
         }
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
-            val urlString = uri.toString()
-            val density = context.resources.displayMetrics.density
-            val maxIconSizePx = (density * 256f).roundToInt().coerceIn(256, 512)
+            val rawUrl = uri.toString()
+            val urlString = upgradeArtworkUrl(rawUrl)
+            val maxIconSizePx = 512
             val attempts = if (NetworkConnectivityObserver.isOfflineMode) 1 else 3
 
             for (attempt in 1..attempts) {
@@ -62,8 +57,7 @@ class CoilBitmapLoader(
                     val result = context.imageLoader.execute(request)
                     when (result) {
                         is SuccessResult -> {
-                            val bitmap = result.image.toBitmap()
-                            scaleBitmap(bitmap, maxIconSizePx)?.let {
+                            scaleBitmap(result.image.toBitmap(), maxIconSizePx)?.let {
                                 return@future it
                             }
                         }
@@ -76,29 +70,41 @@ class CoilBitmapLoader(
                 if (!NetworkConnectivityObserver.isOfflineMode &&
                     (urlString.startsWith("http://") || urlString.startsWith("https://"))
                 ) {
-                    try {
-                        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
-                            connectTimeout = 5000
-                            readTimeout = 5000
-                            instanceFollowRedirects = true
-                        }
-                        conn.inputStream.use { stream ->
-                            BitmapFactory.decodeStream(stream)?.let { bitmap ->
-                                scaleBitmap(bitmap, maxIconSizePx)?.let {
-                                    return@future it
+                    val candidates = if (urlString != rawUrl) listOf(urlString, rawUrl) else listOf(urlString)
+                    for (candidate in candidates) {
+                        try {
+                            val conn = (URL(candidate).openConnection() as HttpURLConnection).apply {
+                                connectTimeout = 6000
+                                readTimeout = 6000
+                                instanceFollowRedirects = true
+                                setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36")
+                            }
+                            conn.inputStream.use { stream ->
+                                BitmapFactory.decodeStream(stream)?.let { bitmap ->
+                                    scaleBitmap(bitmap, maxIconSizePx)?.let {
+                                        return@future it
+                                    }
                                 }
                             }
+                        } catch (e: Exception) {
+                            reportException(e)
                         }
-                    } catch (e: Exception) {
-                        reportException(e)
                     }
                 }
 
                 if (attempt < attempts) delay(250L * attempt)
             }
 
-            createBitmap(64, 64)
+            throw IOException("Failed to load artwork bitmap for $rawUrl")
         }
+
+    private fun upgradeArtworkUrl(url: String): String {
+        return if (url.contains("lh3.googleusercontent.com") && url.contains("=w")) {
+            url.replace(Regex("=w\d+-h\d+[^&]*"), "=w544-h544-l90-rj")
+        } else {
+            url
+        }
+    }
 
     private fun scaleBitmap(bitmap: Bitmap, maxPx: Int): Bitmap? {
         if (bitmap.width <= 0 || bitmap.height <= 0) return null
