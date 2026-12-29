@@ -211,6 +211,7 @@ fun FluxMusixSettingsScreen(
                 )
             }
 
+            item { SettingsItemScreenshotStyle(painterResource(R.drawable.manage_search), "Debug logs") { navController.navigate("settings/misc") } }
             item { Spacer(Modifier.height(32.dp)) }
         }
 
