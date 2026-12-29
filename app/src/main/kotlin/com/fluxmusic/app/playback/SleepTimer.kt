@@ -44,6 +44,23 @@ class SleepTimer(
         }
     }
 
+    fun startDuration(durationMs: Long) {
+        sleepTimerJob?.cancel()
+        sleepTimerJob = null
+        pauseWhenSongEnd = false
+        if (durationMs <= 0L) {
+            triggerTime = -1L
+            return
+        }
+        triggerTime = System.currentTimeMillis() + durationMs
+        sleepTimerJob =
+            scope.launch {
+                delay(durationMs)
+                player.pause()
+                triggerTime = -1L
+            }
+    }
+
     fun clear() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null

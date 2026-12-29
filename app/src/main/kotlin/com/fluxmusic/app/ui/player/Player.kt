@@ -5,6 +5,25 @@
 
 package com.fluxmusic.app.ui.player
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.sp
+import coil3.compose.AsyncImage
+import com.fluxmusic.app.db.entities.ArtistEntity
+import com.fluxmusic.app.db.entities.LyricsEntity
+import com.fluxmusic.app.innertube.YouTube
+import com.fluxmusic.app.lyrics.LyricsEntry
+import com.fluxmusic.app.lyrics.LyricsUtils
+import dagger.hilt.android.EntryPointAccessors
+import java.time.LocalDateTime
+import kotlin.math.abs
 import androidx.compose.material3.IconButton
 
 import android.content.ClipboardManager
@@ -131,6 +150,7 @@ import com.fluxmusic.app.ui.utils.ShowMediaInfo
 import com.fluxmusic.app.utils.rememberEnumPreference
 import com.fluxmusic.app.utils.rememberPreference
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
@@ -395,25 +415,39 @@ fun BottomSheetPlayer(
         mutableStateOf(false)
     }
 
-    var sleepTimerValue by remember {
-        mutableFloatStateOf(30f)
-    }
+    var sleepHours by remember { mutableIntStateOf(0) }
+    var sleepMinutes by remember { mutableIntStateOf(30) }
+    var sleepSeconds by remember { mutableIntStateOf(0) }
+
     if (showSleepTimerDialog) {
         AlertDialog(
             properties = DialogProperties(usePlatformDefaultWidth = false),
             onDismissRequest = { showSleepTimerDialog = false },
+            containerColor = Color(0xFF141416),
+            titleContentColor = Color.White,
             icon = {
                 Icon(
                     painter = painterResource(R.drawable.bedtime),
-                    contentDescription = null
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary
                 )
             },
-            title = { Text(stringResource(R.string.sleep_timer)) },
+            title = {
+                Text(
+                    text = stringResource(R.string.sleep_timer),
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                )
+            },
             confirmButton = {
                 TextButton(
                     onClick = {
                         showSleepTimerDialog = false
-                        playerConnection.service.sleepTimer.start(sleepTimerValue.roundToInt())
+                        val totalMs = ((sleepHours * 3600L) + (sleepMinutes * 60L) + sleepSeconds) * 1000L
+                        if (totalMs > 0L) {
+                            playerConnection.service.sleepTimer.startDuration(totalMs)
+                        } else {
+                            playerConnection.service.sleepTimer.clear()
+                        }
                     },
                 ) {
                     Text(stringResource(android.R.string.ok))
@@ -427,32 +461,14 @@ fun BottomSheetPlayer(
                 }
             },
             text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = pluralStringResource(
-                            R.plurals.minute,
-                            sleepTimerValue.roundToInt(),
-                            sleepTimerValue.roundToInt()
-                        ),
-                        style = MaterialTheme.typography.bodyLarge,
-                    )
-
-                    Slider(
-                        value = sleepTimerValue,
-                        onValueChange = { sleepTimerValue = it },
-                        valueRange = 5f..120f,
-                        steps = (120 - 5) / 5 - 1,
-                    )
-
-                    OutlinedIconButton(
-                        onClick = {
-                            showSleepTimerDialog = false
-                            playerConnection.service.sleepTimer.start(-1)
-                        },
-                    ) {
-                        Text(stringResource(R.string.end_of_song))
-                    }
-                }
+                SleepTimerWheelPicker(
+                    hours = sleepHours,
+                    minutes = sleepMinutes,
+                    seconds = sleepSeconds,
+                    onHoursChange = { sleepHours = it },
+                    onMinutesChange = { sleepMinutes = it },
+                    onSecondsChange = { sleepSeconds = it },
+                )
             },
         )
     }
@@ -474,13 +490,18 @@ fun BottomSheetPlayer(
             QueuePeekHeight
         }
 
+    val isLandscapePlayer = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     val dismissedBound =
-        dynamicQueuePeekHeight + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+        if (isLandscapePlayer) {
+            dynamicQueuePeekHeight + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding()
+        } else {
+            0.dp
+        }
 
     val queueSheetState = rememberBottomSheetState(
         dismissedBound = dismissedBound,
         expandedBound = state.expandedBound,
-        collapsedBound = dismissedBound + 1.dp,
+        collapsedBound = if (isLandscapePlayer) dismissedBound + 1.dp else 0.dp,
         initialAnchor = 1
     )
 
@@ -789,6 +810,7 @@ fun BottomSheetPlayer(
             iconButtonColor = iconButtonColor,
             onShowLyrics = { lyricsSheetState.expandSoft() },
             pureBlack = pureBlack,
+            showCollapsedBar = isLandscapePlayer,
         )
 
         mediaMetadata?.let { metadata ->
@@ -1153,6 +1175,94 @@ private fun SpotifyPlayerContent(
     var statusBannerText by remember { mutableStateOf<String?>(null) }
     var statusBannerSeq by remember { mutableIntStateOf(0) }
     var showConnectSheet by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    // Live lyrics state & auto-fetch without tapping
+    val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
+    LaunchedEffect(mediaMetadata.id, currentLyrics) {
+        if (currentLyrics == null) {
+            delay(350)
+            withContext(Dispatchers.IO) {
+                try {
+                    val entryPoint = EntryPointAccessors.fromApplication(
+                        context.applicationContext,
+                        com.fluxmusic.app.di.LyricsHelperEntryPoint::class.java
+                    )
+                    val fetched = entryPoint.lyricsHelper().getLyrics(mediaMetadata)
+                    playerConnection.database.query {
+                        upsert(LyricsEntity(mediaMetadata.id, fetched))
+                    }
+                } catch (_: Exception) {
+                }
+            }
+        }
+    }
+
+    val parsedLyricsEntries = remember(currentLyrics?.lyrics) {
+        val raw = currentLyrics?.lyrics
+        if (raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
+            emptyList()
+        } else if (LyricsUtils.isTtml(raw)) {
+            LyricsUtils.parseTtml(raw, (durationMs / 1000L).toInt().takeIf { it > 0 })
+                .filter { it.text.isNotBlank() }
+        } else if (raw.contains("[")) {
+            LyricsUtils.parseLyrics(raw).filter { it.text.isNotBlank() }
+        } else {
+            emptyList()
+        }
+    }
+
+    val plainLyricsLines = remember(currentLyrics?.lyrics, parsedLyricsEntries) {
+        val raw = currentLyrics?.lyrics
+        if (parsedLyricsEntries.isNotEmpty() || raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND) {
+            emptyList()
+        } else {
+            raw.lines().map { it.trim() }.filter { it.isNotBlank() }
+        }
+    }
+
+    val activeLyricIndex = remember(parsedLyricsEntries, positionMs) {
+        if (parsedLyricsEntries.isEmpty()) -1
+        else LyricsUtils.findCurrentLineIndex(parsedLyricsEntries, positionMs)
+    }
+
+    // Resolve artist profile photos & follow state for About the Artist + Credits
+    var artistThumbnails by remember(mediaMetadata.id) { mutableStateOf<Map<String, String>>(emptyMap()) }
+    var artistFollowed by remember(mediaMetadata.id) { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
+
+    LaunchedEffect(mediaMetadata.id) {
+        withContext(Dispatchers.IO) {
+            val thumbs = mutableMapOf<String, String>()
+            val followed = mutableMapOf<String, Boolean>()
+            mediaMetadata.artists.forEach { artist ->
+                val key = artist.id ?: artist.name
+                val dbArtist = artist.id?.let { playerConnection.database.getArtistById(it) }
+                    ?: playerConnection.database.artistByName(artist.name)
+                if (dbArtist?.bookmarkedAt != null) {
+                    followed[key] = true
+                }
+                val knownThumb = artist.thumbnailUrl?.takeIf { it.isNotBlank() }
+                    ?: dbArtist?.thumbnailUrl?.takeIf { it.isNotBlank() }
+                if (knownThumb != null) {
+                    thumbs[key] = knownThumb
+                } else if (!artist.id.isNullOrBlank()) {
+                    val fetchedThumb = runCatching {
+                        YouTube.artist(artist.id).getOrNull()?.artist?.thumbnail
+                    }.getOrNull()
+                    if (!fetchedThumb.isNullOrBlank()) {
+                        thumbs[key] = fetchedThumb
+                        if (dbArtist != null) {
+                            playerConnection.database.query {
+                                update(dbArtist.copy(thumbnailUrl = fetchedThumb))
+                            }
+                        }
+                    }
+                }
+            }
+            artistThumbnails = thumbs
+            artistFollowed = followed
+        }
+    }
 
     LaunchedEffect(statusBannerSeq) {
         if (statusBannerSeq > 0) {
@@ -1296,7 +1406,26 @@ private fun SpotifyPlayerContent(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Live current synced lyric line (Spotify-style, shown automatically without tapping)
+                val liveLineText = parsedLyricsEntries.getOrNull(activeLyricIndex)?.text
+                if (!liveLineText.isNullOrBlank()) {
+                    Text(
+                        text = liveLineText,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = textColor.copy(alpha = 0.94f),
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenLyrics() }
+                            .padding(bottom = 14.dp)
+                    )
+                } else {
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
 
                 // Track Title, Artist & Spotify-style (+) / (✓) Like Circle
                 Row(
@@ -1581,7 +1710,7 @@ private fun SpotifyPlayerContent(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Scrollable Lyrics Preview Card (Spotify-style)
+                // Scrollable Lyrics Preview Card (Spotify-style, live without tapping)
                 Surface(
                     shape = RoundedCornerShape(18.dp),
                     color = cardTintColor,
@@ -1596,15 +1725,50 @@ private fun SpotifyPlayerContent(
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                             color = Color.White
                         )
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Text(
-                            text = "Tap to view full synced lyrics for ${mediaMetadata.title ?: "this track"}",
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = Color.White.copy(alpha = 0.85f),
-                            maxLines = 3,
-                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                        )
                         Spacer(modifier = Modifier.height(14.dp))
+                        when {
+                            parsedLyricsEntries.isNotEmpty() -> {
+                                val startIdx = (activeLyricIndex - 1).coerceAtLeast(0)
+                                val previewSlice = parsedLyricsEntries.drop(startIdx).take(5)
+                                previewSlice.forEachIndexed { offset, entry ->
+                                    val absoluteIdx = startIdx + offset
+                                    val isCurrent = absoluteIdx == activeLyricIndex
+                                    Text(
+                                        text = entry.text,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = if (isCurrent) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.72f),
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            plainLyricsLines.isNotEmpty() -> {
+                                plainLyricsLines.take(5).forEach { line ->
+                                    Text(
+                                        text = line,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = Color.White.copy(alpha = 0.90f),
+                                        modifier = Modifier.padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
+                            currentLyrics?.lyrics == LyricsEntity.LYRICS_NOT_FOUND -> {
+                                Text(
+                                    text = "Lyrics aren't available for this track yet.",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    text = "Loading lyrics...",
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = Color.White.copy(alpha = 0.78f)
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
                         Surface(
                             onClick = onOpenLyrics,
                             shape = RoundedCornerShape(20.dp),
@@ -1621,12 +1785,16 @@ private fun SpotifyPlayerContent(
                     }
                 }
 
-                // Scrollable About the Artist Card
+                // Scrollable About the Artist Card (Spotify-style with Artist Image)
                 mediaMetadata.artists.firstOrNull()?.let { primaryArtist ->
+                    val primaryKey = primaryArtist.id ?: primaryArtist.name
+                    val primaryImageUrl = artistThumbnails[primaryKey] ?: mediaMetadata.thumbnailUrl
+                    val isFollowingPrimary = artistFollowed[primaryKey] == true
+
                     Spacer(modifier = Modifier.height(16.dp))
                     Surface(
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.82f),
+                        color = Color(0xFF1A1B20),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
@@ -1636,35 +1804,221 @@ private fun SpotifyPlayerContent(
                                 }
                             }
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(210.dp)
+                                    .background(Color(0xFF23252C))
+                            ) {
+                                AsyncImage(
+                                    model = primaryImageUrl,
+                                    contentDescription = primaryArtist.name,
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    Color.Black.copy(alpha = 0.55f),
+                                                    Color.Transparent,
+                                                    Color.Black.copy(alpha = 0.65f)
+                                                )
+                                            )
+                                        )
+                                )
                                 Text(
                                     text = "About the artist",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = primaryArtist.name,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = Color.White,
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .padding(16.dp)
                                 )
                             }
-                            if (primaryArtist.id != null) {
-                                OutlinedButton(
-                                    onClick = {
-                                        onCollapse()
-                                        navController.navigate("artist/${primaryArtist.id}")
-                                    },
-                                    shape = RoundedCornerShape(20.dp)
+
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = primaryArtist.name,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = "Artist",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = Color.White.copy(alpha = 0.68f)
+                                    )
+                                }
+                                if (primaryArtist.id != null) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onCollapse()
+                                            navController.navigate("artist/${primaryArtist.id}")
+                                        },
+                                        shape = RoundedCornerShape(20.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isFollowingPrimary) "Following" else "View Artist",
+                                            color = Color.White
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Scrollable Credits Card (Spotify-style with Profile Images & Follow button)
+                if (mediaMetadata.artists.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(16.dp))
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = Color(0xFF1A1B20),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "Credits",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "${mediaMetadata.artists.size} ${if (mediaMetadata.artists.size == 1) "Artist" else "Artists"}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    color = accentColor
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            mediaMetadata.artists.forEachIndexed { idx, artist ->
+                                val key = artist.id ?: artist.name
+                                val photoUrl = artistThumbnails[key]
+                                val isFollowing = artistFollowed[key] == true
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .clickable(enabled = artist.id != null) {
+                                            artist.id?.let { artistId ->
+                                                onCollapse()
+                                                navController.navigate("artist/$artistId")
+                                            }
+                                        }
+                                        .padding(vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("View Artist")
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(46.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF2B2D36))
+                                    ) {
+                                        if (!photoUrl.isNullOrBlank()) {
+                                            AsyncImage(
+                                                model = photoUrl,
+                                                contentDescription = artist.name,
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        } else {
+                                            Text(
+                                                text = artist.name.take(1).uppercase(),
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                                color = Color.White.copy(alpha = 0.85f)
+                                            )
+                                        }
+                                    }
+
+                                    Spacer(modifier = Modifier.width(12.dp))
+
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = artist.name,
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = if (idx == 0) "Main Artist" else "Main Artist",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color.White.copy(alpha = 0.65f)
+                                        )
+                                    }
+
+                                    Spacer(modifier = Modifier.width(8.dp))
+
+                                    OutlinedButton(
+                                        onClick = {
+                                            val nextState = !isFollowing
+                                            artistFollowed = artistFollowed.toMutableMap().apply {
+                                                put(key, nextState)
+                                            }
+                                            showStatus(if (nextState) "Following ${artist.name}" else "Unfollowed ${artist.name}")
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val artistId = artist.id ?: return@launch
+                                                val existing = playerConnection.database.getArtistById(artistId)
+                                                playerConnection.database.query {
+                                                    if (existing != null) {
+                                                        update(
+                                                            existing.copy(
+                                                                thumbnailUrl = photoUrl ?: existing.thumbnailUrl,
+                                                                bookmarkedAt = if (nextState) LocalDateTime.now() else null
+                                                            )
+                                                        )
+                                                    } else {
+                                                        insert(
+                                                            ArtistEntity(
+                                                                id = artistId,
+                                                                name = artist.name,
+                                                                thumbnailUrl = photoUrl,
+                                                                bookmarkedAt = if (nextState) LocalDateTime.now() else null
+                                                            )
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(20.dp),
+                                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = if (isFollowing) "Following" else "Follow",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                            color = if (isFollowing) accentColor else Color.White
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -1825,3 +2179,157 @@ private fun SpotifyPlayerContent(
     }
 }
 
+
+
+@Composable
+private fun SleepTimerWheelPicker(
+    hours: Int,
+    minutes: Int,
+    seconds: Int,
+    onHoursChange: (Int) -> Unit,
+    onMinutesChange: (Int) -> Unit,
+    onSecondsChange: (Int) -> Unit,
+) {
+    val hourValues = remember { (0..23).toList() }
+    val minSecValues = remember { (0..59).toList() }
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Text("HH", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f))
+            Text("MM", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f))
+            Text("SS", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.55f))
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(200.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Color(0xFF1C1C1E))
+                .padding(horizontal = 8.dp)
+        ) {
+            // Center selection highlight bar (matching wheel picker reference)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF2C2C2E))
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                SleepTimerWheelColumn(
+                    values = hourValues,
+                    selectedValue = hours,
+                    onValueSelected = onHoursChange,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = ":",
+                    fontSize = 22.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                SleepTimerWheelColumn(
+                    values = minSecValues,
+                    selectedValue = minutes,
+                    onValueSelected = onMinutesChange,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = ":",
+                    fontSize = 22.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.padding(horizontal = 2.dp)
+                )
+                SleepTimerWheelColumn(
+                    values = minSecValues,
+                    selectedValue = seconds,
+                    onValueSelected = onSecondsChange,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepTimerWheelColumn(
+    values: List<Int>,
+    selectedValue: Int,
+    onValueSelected: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val itemHeight = 40.dp
+    val initialIndex = values.indexOf(selectedValue).coerceAtLeast(0)
+    val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
+    val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
+    val scope = rememberCoroutineScope()
+
+    val centeredIndex by remember {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+            layoutInfo.visibleItemsInfo.minByOrNull { item ->
+                abs((item.offset + item.size / 2) - viewportCenter)
+            }?.index ?: listState.firstVisibleItemIndex
+        }
+    }
+
+    LaunchedEffect(centeredIndex) {
+        values.getOrNull(centeredIndex)?.let { onValueSelected(it) }
+    }
+
+    LazyColumn(
+        state = listState,
+        flingBehavior = flingBehavior,
+        contentPadding = PaddingValues(vertical = 80.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = modifier.height(200.dp)
+    ) {
+        items(values.size) { index ->
+            val distance = abs(index - centeredIndex)
+            val isSelected = distance == 0
+            val alpha = when (distance) {
+                0 -> 1f
+                1 -> 0.55f
+                else -> 0.25f
+            }
+            val fontSize = if (isSelected) 24.sp else 18.sp
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(itemHeight)
+                    .clickable {
+                        scope.launch {
+                            listState.animateScrollToItem(index)
+                        }
+                    }
+            ) {
+                Text(
+                    text = String.format("%02d", values[index]),
+                    fontSize = fontSize,
+                    fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+                    color = Color.White.copy(alpha = alpha)
+                )
+            }
+        }
+    }
+}

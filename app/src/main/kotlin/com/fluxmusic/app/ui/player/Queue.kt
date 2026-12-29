@@ -159,6 +159,7 @@ fun Queue(
     iconButtonColor: Color,
     onShowLyrics: () -> Unit = {},
     pureBlack: Boolean,
+    showCollapsedBar: Boolean = true,
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -237,6 +238,7 @@ fun Queue(
         backgroundColor = Color.Unspecified,
         modifier = modifier,
         collapsedContent = {
+            if (showCollapsedBar) {
             when (playerDesignStyle) {
                 PlayerDesignStyle.V2, PlayerDesignStyle.V5 -> {
                     QueueCollapsedContentV2(
@@ -371,6 +373,8 @@ fun Queue(
                     },
                     initialValue = sleepTimerValue
                 )
+            }
+        
             }
         },
     ) {
