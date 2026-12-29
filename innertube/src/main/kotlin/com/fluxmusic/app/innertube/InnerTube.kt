@@ -109,29 +109,41 @@ class InnerTube {
         }
     }
 
+    private fun isMusicDomainClient(client: YouTubeClient): Boolean {
+        return client.clientName == "WEB_REMIX" ||
+            client.clientName == "ANDROID_MUSIC" ||
+            client.clientName == "IOS_MUSIC"
+    }
+
     private fun HttpRequestBuilder.ytClient(client: YouTubeClient, setLogin: Boolean = false) {
+        val isMusicClient = isMusicDomainClient(client)
+        val origin = if (isMusicClient) YouTubeClient.ORIGIN_YOUTUBE_MUSIC else YouTubeClient.ORIGIN_YOUTUBE
+        val referer = when {
+            isMusicClient -> YouTubeClient.REFERER_YOUTUBE_MUSIC
+            client.clientName.startsWith("TVHTML5") -> YouTubeClient.REFERER_YOUTUBE_TV
+            else -> "${YouTubeClient.ORIGIN_YOUTUBE}/"
+        }
+
         contentType(ContentType.Application.Json)
         headers {
             append("X-Goog-Api-Format-Version", "1")
             append("X-YouTube-Client-Name", client.clientId)
             append("X-YouTube-Client-Version", client.clientVersion)
-            append("X-Origin", YouTubeClient.ORIGIN_YOUTUBE_MUSIC)
-            append("Referer", YouTubeClient.REFERER_YOUTUBE_MUSIC)
+            append("X-Origin", origin)
+            append("Referer", referer)
 
             authState.visitorData?.let { append("X-Goog-Visitor-Id", it) }
 
-            if (setLogin && authState.hasLoginCookie) {
+            if (setLogin && client.loginSupported && authState.hasLoginCookie) {
                 val cookieStr = authState.cookie!!
                 append("cookie", cookieStr)
 
-                if (client.loginSupported) {
-                    val sapisidMap = parseCookieString(cookieStr)
-                    val sapisid = sapisidMap["SAPISID"]
-                    if (sapisid != null) {
-                        val currentTime = System.currentTimeMillis() / 1000
-                        val sapisidHash = sha1("$currentTime $sapisid ${YouTubeClient.ORIGIN_YOUTUBE_MUSIC}")
-                        append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
-                    }
+                val sapisidMap = parseCookieString(cookieStr)
+                val sapisid = sapisidMap["SAPISID"]
+                if (sapisid != null) {
+                    val currentTime = System.currentTimeMillis() / 1000
+                    val sapisidHash = sha1("$currentTime $sapisid $origin")
+                    append("Authorization", "SAPISIDHASH ${currentTime}_${sapisidHash}")
                 }
             }
         }
@@ -196,8 +208,9 @@ class InnerTube {
         signatureTimestamp: Int?,
         poToken: String? = null,
     ) = withRetry {
-        httpClient.post("player") {
-        ytClient(client, setLogin = true)
+        val playerUrl = if (isMusicDomainClient(client)) "player" else "${YouTubeClient.ORIGIN_YOUTUBE}/youtubei/v1/player"
+        httpClient.post(playerUrl) {
+        ytClient(client, setLogin = client.loginSupported)
         setBody(
             PlayerBody(
                 context = client.toContext(locale, visitorData, dataSyncId).let {

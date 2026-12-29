@@ -17,21 +17,21 @@ import kotlinx.serialization.Serializable
 data class PlayerResponse(
     val responseContext: ResponseContext,
     val playabilityStatus: PlayabilityStatus,
-    val playerConfig: PlayerConfig?,
-    val streamingData: StreamingData?,
-    val videoDetails: VideoDetails?,
+    val playerConfig: PlayerConfig? = null,
+    val streamingData: StreamingData? = null,
+    val videoDetails: VideoDetails? = null,
     @SerialName("playbackTracking")
-    val playbackTracking: PlaybackTracking?,
+    val playbackTracking: PlaybackTracking? = null,
 ) {
     @Serializable
     data class PlayabilityStatus(
         val status: String,
-        val reason: String?,
+        val reason: String? = null,
     )
 
     @Serializable
     data class PlayerConfig(
-        val audioConfig: AudioConfig,
+        val audioConfig: AudioConfig? = null,
     ) {
         @Serializable
         data class AudioConfig(
@@ -42,9 +42,9 @@ data class PlayerResponse(
 
     @Serializable
     data class StreamingData(
-        val formats: List<Format>?,
-        val adaptiveFormats: List<Format>,
-        val expiresInSeconds: Int,
+        val formats: List<Format>? = null,
+        val adaptiveFormats: List<Format> = emptyList(),
+        val expiresInSeconds: Int? = null,
     ) {
         @Serializable
         data class Format(
@@ -55,7 +55,7 @@ data class PlayerResponse(
             val width: Int?,
             val height: Int?,
             val contentLength: Long?,
-            val quality: String,
+            val quality: String? = null,
             val fps: Int?,
             val qualityLabel: String?,
             val averageBitrate: Int?,
@@ -77,11 +77,11 @@ data class PlayerResponse(
     data class VideoDetails(
         val videoId: String,
         val title: String,
-        val author: String,
-        val channelId: String,
-        val lengthSeconds: String,
+        val author: String = "",
+        val channelId: String = "",
+        val lengthSeconds: String = "0",
         val musicVideoType: String?,
-        val viewCount: String,
+        val viewCount: String = "0",
         val thumbnail: Thumbnails,
     )
 

@@ -68,23 +68,23 @@ object YTPlayerUtils {
      * Clients used for fallback streams in case the streams of the main client do not work.
      */
     private val STREAM_FALLBACK_CLIENTS: Array<YouTubeClient> = arrayOf(
-        MOBILE,
-        ANDROID_MUSIC,
-        ANDROID_VR_NO_AUTH,
+        VISIONOS,
         IOS,
-        IOS_MUSIC,
-        TVHTML5_SIMPLY_EMBEDDED_PLAYER,
         ANDROID_VR_1_61_48,
-        ANDROID_VR_1_43_32,
+        ANDROID_VR_NO_AUTH,
+        TVHTML5_SIMPLY_EMBEDDED_PLAYER,
         ANDROID_CREATOR,
+        IPADOS,
+        MOBILE,
+        ANDROID_VR_1_43_32,
+        ANDROID_MUSIC,
+        IOS_MUSIC,
         ANDROID_TESTSUITE,
         ANDROID_UNPLUGGED,
-        IPADOS,
-        VISIONOS,
         TVHTML5,
-        WEB,
         WEB_CREATOR,
-        WEB_REMIX
+        WEB_REMIX,
+        WEB
     )
     private data class CachedStreamUrl(
         val url: String,
@@ -268,7 +268,9 @@ object YTPlayerUtils {
                     metadataPlayerResponse
                 } else {
                     Timber.tag(logTag).i("Fetching player response for fallback client: ${client.clientName}")
-                    YouTube.player(videoId, playlistId, client, signatureTimestamp).getOrNull()
+                    YouTube.player(videoId, playlistId, client, signatureTimestamp)
+                        .onFailure { Timber.tag(logTag).w(it, "Player request failed for ${client.clientName}") }
+                        .getOrNull()
                 }
 
             if (streamPlayerResponse == null) continue
@@ -442,7 +444,7 @@ object YTPlayerUtils {
     ): List<PlayerResponse.StreamingData.Format> {
         Timber.tag(logTag).i("Finding format with audioQuality: $audioQuality, network metered: $networkMetered")
 
-        val audioFormats =
+        val adaptiveAudio =
             playerResponse.streamingData?.adaptiveFormats
                 ?.asSequence()
                 ?.filter { it.isAudio && it.bitrate > 0 }
@@ -453,6 +455,17 @@ object YTPlayerUtils {
                 }
                 ?.toList()
                 .orEmpty()
+
+        val audioFormats =
+            if (adaptiveAudio.isNotEmpty()) {
+                adaptiveAudio
+            } else {
+                playerResponse.streamingData?.formats
+                    ?.asSequence()
+                    ?.filter { it.bitrate > 0 && (it.url != null || it.signatureCipher != null || it.cipher != null) }
+                    ?.toList()
+                    .orEmpty()
+            }
 
         if (audioFormats.isEmpty()) return emptyList()
 
