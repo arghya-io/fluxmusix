@@ -42,6 +42,7 @@ import com.fluxmusic.app.constants.*
 import com.fluxmusic.app.ui.component.*
 import com.fluxmusic.app.ui.utils.backToMain
 import com.fluxmusic.app.utils.rememberEnumPreference
+    val (offlineMode, onOfflineModeChange) = rememberPreference(key = OfflineModeKey, defaultValue = false)
 import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.utils.setAppLocale
 import com.fluxmusic.app.utils.NetworkConnectivityObserver
