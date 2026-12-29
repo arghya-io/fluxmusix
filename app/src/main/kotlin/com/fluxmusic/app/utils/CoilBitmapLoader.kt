@@ -100,7 +100,7 @@ class CoilBitmapLoader(
 
     private fun upgradeArtworkUrl(url: String): String {
         return if (url.contains("lh3.googleusercontent.com") && url.contains("=w")) {
-            url.replace(Regex("=w\d+-h\d+[^&]*"), "=w544-h544-l90-rj")
+            url.replace(Regex("=w\\d+-h\\d+[^&]*"), "=w544-h544-l90-rj")
         } else {
             url
         }
