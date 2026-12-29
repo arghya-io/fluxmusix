@@ -38,6 +38,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 object YTPlayerUtils {
     private const val logTag = "YTPlayerUtils"
+    private const val DEFAULT_STREAM_EXPIRE_SECONDS = 21_600
     private const val FAILED_CLIENT_BACKOFF_MS = 10 * 60 * 1000L
 
     @Volatile private var streamClientPair: Pair<java.net.Proxy?, OkHttpClient>? = null
@@ -296,7 +297,10 @@ object YTPlayerUtils {
                     avoidCodecs = avoidCodecs,
                 )
 
-            if (candidates.isEmpty()) continue
+            if (candidates.isEmpty()) {
+                streamPlayerResponse = null
+                continue
+            }
 
             var selectedFormat: PlayerResponse.StreamingData.Format? = null
             var selectedUrl: String? = null
@@ -316,16 +320,17 @@ object YTPlayerUtils {
                 break
             }
 
-            if (selectedFormat == null || selectedUrl == null) continue
-
-            format = selectedFormat
-            streamUrl = selectedUrl
-            streamExpiresInSeconds = streamPlayerResponse.streamingData?.expiresInSeconds
-
-            if (streamExpiresInSeconds == null) {
+            if (selectedFormat == null || selectedUrl == null) {
                 streamPlayerResponse = null
                 continue
             }
+
+            format = selectedFormat
+            streamUrl = selectedUrl
+            streamExpiresInSeconds =
+                streamPlayerResponse.streamingData?.expiresInSeconds
+                    ?: extractExpireSecondsFromUrl(selectedUrl)
+                    ?: DEFAULT_STREAM_EXPIRE_SECONDS
 
             Timber.tag(logTag).i("Format found: ${format.mimeType}, bitrate: ${format.bitrate}")
             Timber.tag(logTag).v("Stream expires in: $streamExpiresInSeconds seconds")
@@ -609,6 +614,18 @@ object YTPlayerUtils {
         }
 
         return url
+    }
+
+    private fun extractExpireSecondsFromUrl(url: String): Int? {
+        val expireEpochSeconds =
+            Regex("[?&]expire=(\\d+)")
+                .find(url)
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toLongOrNull()
+                ?: return null
+        val remaining = expireEpochSeconds - (System.currentTimeMillis() / 1000L)
+        return remaining.coerceIn(300L, 86_400L).toInt()
     }
 
     private fun buildCacheKey(videoId: String, itag: Int): String {
