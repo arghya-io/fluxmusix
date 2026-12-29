@@ -44,6 +44,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -111,7 +114,40 @@ fun UpdateScreen(
 
     var commits by remember { mutableStateOf<List<GitCommit>>(emptyList()) }
     var isLoadingCommits by remember { mutableStateOf(true) }
+    var isCheckingUpdates by remember { mutableStateOf(false) }
+    var updateStatusMessage by remember { mutableStateOf<String?>(null) }
     var latestVersion by remember { mutableStateOf<String?>(null) }
+
+    val triggerManualUpdateCheck: () -> Unit = {
+        if (!isCheckingUpdates) {
+            coroutineScope.launch {
+                isCheckingUpdates = true
+                updateStatusMessage = "Checking for updates..."
+                val releasesResult = Updater.getAllReleases(forceRefresh = true)
+                releasesResult.onSuccess { releases ->
+                    val latest = releases.firstOrNull()?.let { it.name.ifBlank { it.tagName } }
+                    latestVersion = latest
+                    updateStatusMessage = when {
+                        latest == null -> "No releases found yet"
+                        com.fluxmusic.app.utils.compareVersions(latest, BuildConfig.VERSION_NAME) > 0 ->
+                            "Update available: $latest"
+                        else -> "You're on the latest version"
+                    }
+                }.onFailure { err ->
+                    updateStatusMessage = if (com.fluxmusic.app.utils.NetworkConnectivityObserver.isOfflineMode) {
+                        "Offline mode is enabled"
+                    } else {
+                        "Failed to check updates: ${err.message ?: "network error"}"
+                    }
+                }
+                Updater.getCommitHistory(30).onSuccess {
+                    commits = it
+                }
+                isLoadingCommits = false
+                isCheckingUpdates = false
+            }
+        }
+    }
     var isExpanded by remember { mutableStateOf(true) }
     var showNightlyChannelConfirmDialog by remember { mutableStateOf(false) }
     var showEnableUpdateNotificationConfirmDialog by remember { mutableStateOf(false) }
@@ -337,6 +373,26 @@ fun UpdateScreen(
                         )
                     }
                 },
+                actions = {
+                    IconButton(
+                        onClick = triggerManualUpdateCheck,
+                        onLongClick = {},
+                    ) {
+                        if (isCheckingUpdates) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(R.drawable.update),
+                                contentDescription = "Check for updates",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                },
                 scrollBehavior = scrollBehavior
             )
         }
@@ -402,10 +458,32 @@ fun UpdateScreen(
                                     Text(
                                         text = stringResource(R.string.latest_version_format, latest),
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.primary
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                 }
                             }
+                            updateStatusMessage?.let { status ->
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = status,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+
+                        FilledTonalButton(
+                            onClick = triggerManualUpdateCheck,
+                            enabled = !isCheckingUpdates,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = if (isCheckingUpdates) "Checking..." else "Check",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold
+                            )
                         }
                     }
                 }

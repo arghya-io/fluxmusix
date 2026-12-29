@@ -137,30 +137,44 @@ private fun NewMiniPlayer(
         pureBlack = pureBlack,
         useLegacyBackground = false
     ) { offsetX ->
+        val glassShape = RoundedCornerShape(14.dp)
+        val primaryBlue = MaterialTheme.colorScheme.primary
+        val glassSurface = MaterialTheme.colorScheme.surfaceContainerHigh
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 8.dp)
                 .height(MiniPlayerHeight)
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
-                .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                .clip(glassShape)
                 .background(
-                    color = MaterialTheme.colorScheme.surfaceContainer
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(
+                            glassSurface.copy(alpha = 0.88f),
+                            MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f)
+                        )
+                    )
                 )
                 // Drawn before the border modifier so the border never covers the line
                 .drawWithContent {
                     drawContent()
                     val progress = if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
-                    val bar = 2.dp.toPx()
+                    val bar = 2.5.dp.toPx()
                     drawRect(
-                        color = androidx.compose.ui.graphics.Color(0xFF00E5FF),
+                        color = primaryBlue,
                         topLeft = androidx.compose.ui.geometry.Offset(0f, size.height - bar),
                         size = androidx.compose.ui.geometry.Size(size.width * progress, bar),
                     )
                 }
                 .border(
                     width = 1.dp,
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f),
-                    shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(
+                            primaryBlue.copy(alpha = 0.38f),
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.18f)
+                        )
+                    ),
+                    shape = glassShape
                 )
         ) {
             FloatingMiniPlayerContent(

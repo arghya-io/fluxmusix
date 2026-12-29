@@ -5,6 +5,7 @@
 
 package com.fluxmusic.app.ui.menu
 
+import com.fluxmusic.app.extensions.toMediaItem
 import com.fluxmusic.app.ui.component.FluxMusixLoader
 import android.content.Intent
 import android.content.res.Configuration
@@ -142,6 +143,9 @@ fun PlayerMenu(
     isQueueTrigger: Boolean? = false,
     onShowDetailsDialog: () -> Unit,
     onDismiss: () -> Unit,
+    onShowLyrics: (() -> Unit)? = null,
+    onShowQueue: (() -> Unit)? = null,
+    onSleepTimer: (() -> Unit)? = null,
 ) {
     mediaMetadata ?: return
     val context = LocalContext.current
@@ -392,313 +396,150 @@ fun PlayerMenu(
         }
     }
 
-    if (isQueueTrigger != true) {
-        Spacer(modifier = Modifier.height(12.dp))
+    Spacer(modifier = Modifier.height(8.dp))
+    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        PlayerVolumeCard(
-            volume = playerVolume.value,
-            onVolumeChange = { playerConnection.service.playerVolume.value = it },
-        )
-    }
-
-    Spacer(modifier = Modifier.height(16.dp))
-
-    val configuration = LocalConfiguration.current
-    val isPortrait = configuration.orientation == Configuration.ORIENTATION_PORTRAIT
+    val currentMetadata by playerConnection.mediaMetadata.collectAsState()
+    val isCurrent = currentMetadata?.id == mediaMetadata.id
+    val link = "https://music.youtube.com/watch?v=${mediaMetadata.id}"
 
     LazyColumn(
-        userScrollEnabled = !isPortrait,
         contentPadding = PaddingValues(
-            start = 0.dp,
-            top = 0.dp,
-            end = 0.dp,
             bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
         ),
     ) {
-        item {
-            NewActionGrid(
-                actions = listOf(
-                    NewAction(
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.radio),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        text = stringResource(R.string.start_radio),
-                        onClick = {
-                            Toast.makeText(context, context.getString(R.string.starting_radio), Toast.LENGTH_SHORT).show()
-                            playerConnection.startRadioSeamlessly()
-                            onDismiss()
-                        }
-                    ),
-                    NewAction(
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.playlist_add),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        text = stringResource(R.string.add_to_playlist),
-                        onClick = { showChoosePlaylistDialog = true }
-                    ),
-                    NewAction(
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.link),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        text = stringResource(R.string.copy_link),
-                        onClick = {
-                            val clipboard =
-                                context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            val clip =
-                                android.content.ClipData.newPlainText(
-                                    context.getString(R.string.copy_link),
-                                    "https://music.youtube.com/watch?v=${mediaMetadata.id}",
-                                )
-                            clipboard.setPrimaryClip(clip)
-                            android.widget.Toast.makeText(context, R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        }
-                    ),
-                    NewAction(
-                        icon = {
-                            Icon(
-                                painter = painterResource(R.drawable.fire),
-                                contentDescription = null,
-                                modifier = Modifier.size(28.dp),
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        },
-                        text = stringResource(R.string.music_together),
-                        onClick = {
-                            onDismiss()
-                            playerBottomSheetState.snapTo(playerBottomSheetState.collapsedBound)
-                            navController.navigate("settings/music_together")
-                        }
-                    )
-                ),
-                modifier = Modifier.padding(vertical = 4.dp)
-            )
+        onShowLyrics?.let { open ->
+            item { MenuRow(R.drawable.lyrics, "Lyrics") { onDismiss(); open() } }
         }
-        item {
-            Spacer(modifier = Modifier.height(12.dp))
-        }
-        if (splitArtists.isNotEmpty() || mediaMetadata.album != null) {
+        if (isCurrent) {
             item {
-                MenuSurfaceSection(modifier = Modifier.padding(vertical = 6.dp)) {
-                    Column {
-                        if (splitArtists.isNotEmpty()) {
-                            ListItem(
-                                headlineContent = { Text(text = stringResource(R.string.view_artist)) },
-                                leadingContent = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.artist),
-                                        contentDescription = null,
-                                    )
-                                },
-                                modifier =
-                                    Modifier.clickable {
-                                        if (splitArtists.size == 1 && splitArtists[0].originalArtist != null) {
-                                            onDismiss()
-                                            playerBottomSheetState.snapTo(playerBottomSheetState.collapsedBound)
-                                            navController.navigate("artist/${splitArtists[0].originalArtist!!.id}")
-                                        } else {
-                                            showSelectArtistDialog = true
-                                        }
-                                    },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
-
-                        if (splitArtists.isNotEmpty() && mediaMetadata.album != null) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 56.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant,
-                            )
-                        }
-
-                        if (mediaMetadata.album != null) {
-                            ListItem(
-                                headlineContent = { Text(text = stringResource(R.string.view_album)) },
-                                leadingContent = {
-                                    Icon(
-                                        painter = painterResource(R.drawable.album),
-                                        contentDescription = null,
-                                    )
-                                },
-                                modifier =
-                                    Modifier.clickable {
-                                        onDismiss()
-                                        playerBottomSheetState.snapTo(playerBottomSheetState.collapsedBound)
-                                        navController.navigate("album/${mediaMetadata.album.id}")
-                                    },
-                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                            )
-                        }
-                    }
+                val liked = librarySong?.song?.liked == true
+                MenuRow(
+                    if (liked) R.drawable.favorite else R.drawable.favorite_border,
+                    if (liked) "Remove from Liked Songs" else "Add to Liked Songs",
+                ) {
+                    database.transaction { insert(mediaMetadata) }
+                    playerConnection.toggleLike()
                 }
             }
+        }
+        item { MenuRow(R.drawable.playlist_add, stringResource(R.string.add_to_playlist)) { showChoosePlaylistDialog = true } }
+        item {
+            MenuRow(R.drawable.queue_music, "Add to Queue") {
+                playerConnection.addToQueue(mediaMetadata.toMediaItem())
+                onDismiss()
+            }
+        }
+        onShowQueue?.let { open ->
+            item { MenuRow(R.drawable.queue_music, "Go to Queue") { onDismiss(); open() } }
+        }
+        mediaMetadata.album?.let { album ->
             item {
-                Spacer(modifier = Modifier.height(12.dp))
+                MenuRow(R.drawable.album, "Go to album") {
+                    onDismiss()
+                    playerBottomSheetState.snapTo(playerBottomSheetState.collapsedBound)
+                    navController.navigate("album/${album.id}")
+                }
             }
         }
-        item {
-            when (download?.state) {
-                Download.STATE_COMPLETED -> {
-                    MenuSurfaceSection(modifier = Modifier.padding(vertical = 6.dp)) {
-                        ListItem(
-                        headlineContent = {
-                            Text(
-                                text = stringResource(R.string.remove_download),
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        },
-                        leadingContent = {
-                            Icon(
-                                painter = painterResource(R.drawable.offline),
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            DownloadService.sendRemoveDownload(
-                                context,
-                                ExoDownloadService::class.java,
-                                mediaMetadata.id,
-                                false,
-                            )
-                        }
-                        , colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
-                    }
-                }
-                Download.STATE_QUEUED, Download.STATE_DOWNLOADING -> {
-                    MenuSurfaceSection(modifier = Modifier.padding(vertical = 6.dp)) {
-                        ListItem(
-                        headlineContent = { Text(text = stringResource(R.string.downloading)) },
-                        leadingContent = {
-                            FluxMusixLoader(size = 24.dp)
-                        },
-                        modifier = Modifier.clickable {
-                            DownloadService.sendRemoveDownload(
-                                context,
-                                ExoDownloadService::class.java,
-                                mediaMetadata.id,
-                                false,
-                            )
-                        }
-                        , colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
-                    }
-                }
-                else -> {
-                    MenuSurfaceSection(modifier = Modifier.padding(vertical = 6.dp)) {
-                        ListItem(
-                        headlineContent = { Text(text = stringResource(R.string.action_download)) },
-                        leadingContent = {
-                            Icon(
-                                painter = painterResource(R.drawable.download),
-                                contentDescription = null,
-                            )
-                        },
-                        modifier = Modifier.clickable {
-                            database.transaction {
-                                insert(mediaMetadata)
-                            }
-                            val downloadRequest =
-                                DownloadRequest
-                                    .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
-                                    .setCustomCacheKey(mediaMetadata.id)
-                                    .setData(mediaMetadata.title.toByteArray())
-                                    .build()
-                            DownloadService.sendAddDownload(
-                                context,
-                                ExoDownloadService::class.java,
-                                downloadRequest,
-                                false,
-                            )
-                        }
-                        , colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
+        if (splitArtists.isNotEmpty()) {
+            item {
+                MenuRow(R.drawable.artist, "Go to artists") {
+                    val only = splitArtists.singleOrNull()?.originalArtist
+                    if (only != null) {
+                        onDismiss()
+                        playerBottomSheetState.snapTo(playerBottomSheetState.collapsedBound)
+                        navController.navigate("artist/${only.id}")
+                    } else {
+                        showSelectArtistDialog = true
                     }
                 }
             }
         }
         item {
-            MenuSurfaceSection(modifier = Modifier.padding(vertical = 6.dp)) {
-                Column {
-                    ListItem(
-                        headlineContent = { Text(text = stringResource(R.string.details)) },
-                        leadingContent = {
-                            Icon(
-                                painter = painterResource(R.drawable.info),
-                                contentDescription = null,
-                            )
-                        },
-                        modifier =
-                            Modifier.clickable {
-                                onShowDetailsDialog()
-                                onDismiss()
-                            },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                    )
-
-                    if (isQueueTrigger != true) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 56.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-
-                        ListItem(
-                            headlineContent = { Text(text = stringResource(R.string.equalizer)) },
-                            leadingContent = {
-                                Icon(
-                                    painter = painterResource(R.drawable.equalizer),
-                                    contentDescription = null,
-                                )
-                            },
-                            modifier = Modifier.clickable { showEqualizerDialog = true },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
-
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 56.dp),
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                        )
-
-                        ListItem(
-                            headlineContent = { Text(text = stringResource(R.string.tempo_and_pitch)) },
-                            leadingContent = {
-                                Icon(
-                                    painter = painterResource(R.drawable.speed),
-                                    contentDescription = null,
-                                )
-                            },
-                            supportingContent = {
-                                val playbackParameters by playerConnection.playbackParameters.collectAsState()
-                                Text(
-                                    text = "x${formatMultiplier(playbackParameters.speed)} • x${formatMultiplier(playbackParameters.pitch)}",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            modifier = Modifier.clickable { showPitchTempoDialog = true },
-                            colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        )
-                    }
+            MenuRow(R.drawable.fire, "Start a Jam") {
+                onDismiss()
+                playerBottomSheetState.snapTo(playerBottomSheetState.collapsedBound)
+                navController.navigate("settings/music_together")
+            }
+        }
+        onSleepTimer?.let { open ->
+            item { MenuRow(R.drawable.bedtime, "Sleep timer") { onDismiss(); open() } }
+        }
+        if (isCurrent) {
+            item {
+                MenuRow(R.drawable.radio, "Go to song radio") {
+                    playerConnection.startRadioSeamlessly()
+                    onDismiss()
                 }
+            }
+        }
+        item {
+            val state = download?.state
+            val active = state == Download.STATE_QUEUED || state == Download.STATE_DOWNLOADING
+            val done = state == Download.STATE_COMPLETED
+            MenuRow(
+                if (done) R.drawable.offline else R.drawable.download,
+                when {
+                    done -> "Downloaded"
+                    active -> stringResource(R.string.downloading)
+                    else -> stringResource(R.string.action_download)
+                },
+            ) {
+                if (done || active) {
+                    DownloadService.sendRemoveDownload(context, ExoDownloadService::class.java, mediaMetadata.id, false)
+                } else {
+                    database.transaction { insert(mediaMetadata) }
+                    val request = DownloadRequest
+                        .Builder(mediaMetadata.id, mediaMetadata.id.toUri())
+                        .setCustomCacheKey(mediaMetadata.id)
+                        .setData(mediaMetadata.title.toByteArray())
+                        .build()
+                    DownloadService.sendAddDownload(context, ExoDownloadService::class.java, request, false)
+                }
+            }
+        }
+        if (isQueueTrigger != true) {
+            item { MenuRow(R.drawable.equalizer, stringResource(R.string.equalizer)) { showEqualizerDialog = true } }
+            item { MenuRow(R.drawable.speed, stringResource(R.string.tempo_and_pitch)) { showPitchTempoDialog = true } }
+        }
+        item { MenuRow(R.drawable.info, stringResource(R.string.details)) { onShowDetailsDialog(); onDismiss() } }
+        item {
+            MenuRow(R.drawable.link, stringResource(R.string.copy_link)) {
+                val clipboard = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("link", link))
+                Toast.makeText(context, R.string.link_copied, Toast.LENGTH_SHORT).show()
+                onDismiss()
+            }
+        }
+        item {
+            MenuRow(R.drawable.share, "Share") {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, link)
+                context.startActivity(Intent.createChooser(send, null))
+                onDismiss()
+            }
+        }
+        if (isQueueTrigger != true) {
+            item {
+                PlayerVolumeCard(
+                    volume = playerVolume.value,
+                    onVolumeChange = { playerConnection.service.playerVolume.value = it },
+                )
             }
         }
     }
+}
+
+@Composable
+private fun MenuRow(icon: Int, label: String, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(label) },
+        leadingContent = { Icon(painterResource(icon), contentDescription = null) },
+        modifier = Modifier.clickable(onClick = onClick),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+    )
 }
 
 @Composable

@@ -258,6 +258,15 @@ class App : Application(), SingletonImageLoader.Factory {
         }
         applicationScope.launch(Dispatchers.IO) {
             dataStore.data
+                .map { it[OfflineModeKey] ?: false }
+                .distinctUntilChanged()
+                .collect { offline ->
+                    YouTube.offlineMode = offline
+                    NetworkConnectivityObserver.isOfflineMode = offline
+                }
+        }
+        applicationScope.launch(Dispatchers.IO) {
+            dataStore.data
                 .map { it[LastFMSessionKey] }
                 .distinctUntilChanged()
                 .collect { sessionKey ->

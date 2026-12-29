@@ -185,6 +185,19 @@ fun ContentSettings(
             )
         }
 
+        PreferenceGroupTitle(title = "Network")
+        SwitchPreference(
+            title = { Text("Offline Mode") },
+            description = "Disable all internet access for FluxMusix",
+            icon = { Icon(painterResource(R.drawable.offline), null) },
+            checked = offlineMode,
+            onCheckedChange = { enabled ->
+                onOfflineModeChange(enabled)
+                YouTube.offlineMode = enabled
+                NetworkConnectivityObserver.isOfflineMode = enabled
+            },
+        )
+
         PreferenceGroupTitle(title = stringResource(R.string.proxy))
         SwitchPreference(
             title = { Text(stringResource(R.string.enable_proxy)) },

@@ -63,6 +63,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -101,7 +102,11 @@ import kotlinx.coroutines.delay
 import com.fluxmusic.app.App.Companion.forgetAccount
 import com.fluxmusic.app.BuildConfig
 import com.fluxmusic.app.utils.compareVersions
+import com.fluxmusic.app.constants.OfflineModeKey
+import com.fluxmusic.app.innertube.YouTube
+import com.fluxmusic.app.utils.NetworkConnectivityObserver
 import com.fluxmusic.app.utils.Updater
+import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.LocalPlayerAwareWindowInsets
 import com.fluxmusic.app.R
 import com.fluxmusic.app.constants.InnerTubeCookieKey
@@ -109,7 +114,6 @@ import com.fluxmusic.app.innertube.utils.parseCookieString
 import com.fluxmusic.app.ui.component.IconButton
 import com.fluxmusic.app.ui.component.TopSearch
 import com.fluxmusic.app.ui.utils.backToMain
-import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.viewmodels.HomeViewModel
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.material3.FilledTonalButton
@@ -265,6 +269,7 @@ fun SettingsScreen(
     }
 
     val shouldShowPermissionHint = !isStorageGranted || !isNotificationGranted
+    val (offlineMode, onOfflineModeChange) = rememberPreference(OfflineModeKey, false)
     var hasUpdate by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         Updater.getLatestVersionName().onSuccess { latestVersion ->
@@ -872,6 +877,86 @@ fun SettingsScreen(
 
 
 
+
+                if (queryText.isBlank() || "offline".contains(queryText, ignoreCase = true) || "internet".contains(queryText, ignoreCase = true)) {
+                    item(key = "offline_mode_card") {
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = if (offlineMode) {
+                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceContainer
+                            },
+                            border = androidx.compose.foundation.BorderStroke(
+                                width = 1.dp,
+                                color = if (offlineMode) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .padding(bottom = 12.dp)
+                                .clickable {
+                                    val next = !offlineMode
+                                    onOfflineModeChange(next)
+                                    YouTube.offlineMode = next
+                                    NetworkConnectivityObserver.isOfflineMode = next
+                                }
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        painter = painterResource(R.drawable.offline),
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Offline Mode",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (offlineMode) {
+                                            "Internet disabled for FluxMusix • Local & downloaded only"
+                                        } else {
+                                            "Disable all internet access for FluxMusix"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = offlineMode,
+                                    onCheckedChange = { enabled ->
+                                        onOfflineModeChange(enabled)
+                                        YouTube.offlineMode = enabled
+                                        NetworkConnectivityObserver.isOfflineMode = enabled
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
 
                 if (queryText.isBlank() || filteredIntegrations.isNotEmpty()) {
                     item(key = "integrations") {

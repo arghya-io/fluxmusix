@@ -87,6 +87,7 @@ import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.rememberDrawerState
 import com.fluxmusic.app.constants.AccountNameKey
+import com.fluxmusic.app.constants.OfflineModeKey
 import com.fluxmusic.app.ui.component.CreatePlaylistDialog
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.contentColorFor
@@ -563,15 +564,15 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            // Whole-app dynamic theming disabled: keep global theme locked to fixed dark palette.
+            // Whole-app theme locked to Black & Blue (dark) and White & Blue (light).
             // Album-art color extraction remains active inside the Full Player background.
-            val themeColor = customThemeColor
+            val themeColor = DefaultThemeColor
 
             FluxMusixTheme(
                 darkTheme = useDarkTheme,
                 pureBlack = pureBlack,
                 themeColor = themeColor,
-                seedPalette = customThemeSeedPalette,
+                seedPalette = null,
                 useSystemFont = useSystemFont,
             ) {
                 BoxWithConstraints(

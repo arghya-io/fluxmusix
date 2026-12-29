@@ -63,6 +63,9 @@ class InnerTube {
 
     var useLoginForBrowse: Boolean = false
 
+    @Volatile
+    var offlineMode: Boolean = false
+
 
     @OptIn(ExperimentalSerializationApi::class)
     private fun createClient() = HttpClient(OkHttp) {
@@ -87,9 +90,15 @@ class InnerTube {
             socketTimeoutMillis = 15000
         }
 
-        if (proxy != null) {
-            engine {
+        engine {
+            if (this@InnerTube.proxy != null) {
                 proxy = this@InnerTube.proxy
+            }
+            addInterceptor { chain ->
+                if (this@InnerTube.offlineMode) {
+                    throw IOException("FluxMusix is in Offline Mode")
+                }
+                chain.proceed(chain.request())
             }
         }
 

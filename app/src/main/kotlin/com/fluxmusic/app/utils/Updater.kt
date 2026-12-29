@@ -84,6 +84,7 @@ object Updater {
         perPage: Int,
         cachedEtag: String?,
     ): ReleasesNetworkResult {
+        if (NetworkConnectivityObserver.isOfflineMode) throw java.io.IOException("Offline mode is enabled")
         val response: HttpResponse =
             client.get("https://api.github.com/repos/arghya-io/fluxmusix/releases?per_page=$perPage") {
                 headers {
@@ -139,6 +140,7 @@ object Updater {
 
     suspend fun getCommitHistory(count: Int = 20, branch: String = "dev"): Result<List<GitCommit>> =
         runCatching {
+            if (NetworkConnectivityObserver.isOfflineMode) throw java.io.IOException("Offline mode is enabled")
             val response =
                 client.get("https://api.github.com/repos/arghya-io/fluxmusix/commits?sha=$branch&per_page=$count")
                     .bodyAsText()

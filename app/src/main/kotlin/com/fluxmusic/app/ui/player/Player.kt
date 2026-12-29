@@ -58,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -636,7 +637,10 @@ fun BottomSheetPlayer(
                                         onShowDetailsDialog = {
                                             bottomSheetPageState.show { ShowMediaInfo(metadata.id) }
                                         },
-                                        onDismiss = menuState::dismiss
+                                        onDismiss = menuState::dismiss,
+                                        onShowLyrics = { lyricsSheetState.expandSoft() },
+                                        onShowQueue = { queueSheetState.expandSoft() },
+                                        onSleepTimer = { showSleepTimerDialog = true },
                                     )
                                 }
                             },
@@ -710,7 +714,10 @@ fun BottomSheetPlayer(
                                         onShowDetailsDialog = {
                                             bottomSheetPageState.show { ShowMediaInfo(metadata.id) }
                                         },
-                                        onDismiss = menuState::dismiss
+                                        onDismiss = menuState::dismiss,
+                                        onShowLyrics = { lyricsSheetState.expandSoft() },
+                                        onShowQueue = { queueSheetState.expandSoft() },
+                                        onSleepTimer = { showSleepTimerDialog = true },
                                     )
                                 }
                             },
@@ -1038,24 +1045,46 @@ private fun MetroPlayerContent(
                         .weight(1f)
                         .height(72.dp)
                 ) {
+                    val isPlayPressed by playInteractionSource.collectIsPressedAsState()
+                    val playScale by androidx.compose.animation.core.animateFloatAsState(
+                        targetValue = if (isPlayPressed) 0.93f else 1f,
+                        animationSpec = androidx.compose.animation.core.spring(
+                            dampingRatio = androidx.compose.animation.core.Spring.DampingRatioMediumBouncy,
+                            stiffness = androidx.compose.animation.core.Spring.StiffnessMedium
+                        ),
+                        label = "playPillScale"
+                    )
                     Row(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.Color(0xFF00E5FF), androidx.compose.ui.graphics.Color(0xFF7C4DFF))))
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                scaleX = playScale
+                                scaleY = playScale
+                            }
+                            .background(
+                                androidx.compose.ui.graphics.Brush.linearGradient(
+                                    listOf(
+                                        androidx.compose.ui.graphics.Color(0xFF3B82F6),
+                                        androidx.compose.ui.graphics.Color(0xFF1D4ED8)
+                                    )
+                                )
+                            )
                     ) {
                         if (isLoading) com.fluxmusic.app.ui.component.FluxMusixLoader(size = 24.dp)
                         else {
                             Icon(
                                 painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
                                 contentDescription = "Play",
-                                tint = Color.Black,
+                                tint = Color.White,
                                 modifier = Modifier.size(28.dp)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = if (isPlaying) "Pause" else "Play",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = Color.Black
+                                color = Color.White
                             )
                         }
                     }

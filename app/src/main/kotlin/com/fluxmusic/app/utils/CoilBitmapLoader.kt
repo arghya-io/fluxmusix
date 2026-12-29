@@ -8,7 +8,6 @@ package com.fluxmusic.app.utils
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import com.fluxmusic.app.utils.reportException
 import android.net.Uri
 import androidx.core.graphics.createBitmap
 import androidx.media3.common.util.BitmapLoader
@@ -18,11 +17,13 @@ import coil3.request.ImageRequest
 import coil3.request.SuccessResult
 import coil3.request.allowHardware
 import coil3.toBitmap
-import kotlinx.coroutines.delay
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.math.roundToInt
 
 class CoilBitmapLoader(
@@ -34,79 +35,84 @@ class CoilBitmapLoader(
     override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
             try {
-                if (data.isEmpty()) {
-                    throw IllegalArgumentException("Empty image data")
-                }
-
-                BitmapFactory.decodeByteArray(data, 0, data.size)?.also { bitmap ->
-                    return@future bitmap
-                }
-
-                throw IllegalStateException("Could not decode image data")
+                if (data.isEmpty()) throw IllegalArgumentException("Empty image data")
+                BitmapFactory.decodeByteArray(data, 0, data.size)
+                    ?: throw IllegalStateException("Could not decode image data")
             } catch (e: Exception) {
                 reportException(e)
-                return@future createBitmap(64, 64)
+                createBitmap(64, 64)
             }
         }
 
     override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
         scope.future(Dispatchers.IO) {
+            val urlString = uri.toString()
             val density = context.resources.displayMetrics.density
-            val maxIconSizePx = (density * 128f).roundToInt().coerceIn(128, 512)
-            val attempts = 3
+            val maxIconSizePx = (density * 256f).roundToInt().coerceIn(256, 512)
+            val attempts = if (NetworkConnectivityObserver.isOfflineMode) 1 else 3
+
             for (attempt in 1..attempts) {
                 try {
                     val request = ImageRequest.Builder(context)
-                        .data(uri)
+                        .data(urlString)
                         .allowHardware(false)
                         .size(maxIconSizePx, maxIconSizePx)
                         .build()
 
                     val result = context.imageLoader.execute(request)
-
                     when (result) {
                         is SuccessResult -> {
-                            try {
-                                val bitmap = result.image.toBitmap()
-                                val scaled =
-                                    if (bitmap.width <= 0 || bitmap.height <= 0) {
-                                        null
-                                    } else if (bitmap.width <= maxIconSizePx && bitmap.height <= maxIconSizePx) {
-                                        bitmap
-                                    } else {
-                                        val scale =
-                                            minOf(
-                                                maxIconSizePx.toFloat() / bitmap.width.toFloat(),
-                                                maxIconSizePx.toFloat() / bitmap.height.toFloat(),
-                                            )
-                                        val targetWidth = (bitmap.width * scale).roundToInt().coerceAtLeast(1)
-                                        val targetHeight = (bitmap.height * scale).roundToInt().coerceAtLeast(1)
-                                        Bitmap.createScaledBitmap(bitmap, targetWidth, targetHeight, true)
-                                    }
-
-                                if (scaled == null) {
-                                    return@future createBitmap(64, 64)
-                                }
-
-                                return@future scaled.copy(Bitmap.Config.ARGB_8888, false)
-                            } catch (e: Exception) {
-                                reportException(e)
+                            val bitmap = result.image.toBitmap()
+                            scaleBitmap(bitmap, maxIconSizePx)?.let {
+                                return@future it
                             }
                         }
-
-                        is ErrorResult -> {
-                            result.throwable?.let { reportException(it) }
-                        }
+                        is ErrorResult -> result.throwable?.let { reportException(it) }
                     }
                 } catch (e: Exception) {
                     reportException(e)
                 }
 
-                if (attempt < attempts) {
-                    delay(250L * attempt)
-                    continue
+                if (!NetworkConnectivityObserver.isOfflineMode &&
+                    (urlString.startsWith("http://") || urlString.startsWith("https://"))
+                ) {
+                    try {
+                        val conn = (URL(urlString).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 5000
+                            readTimeout = 5000
+                            instanceFollowRedirects = true
+                        }
+                        conn.inputStream.use { stream ->
+                            BitmapFactory.decodeStream(stream)?.let { bitmap ->
+                                scaleBitmap(bitmap, maxIconSizePx)?.let {
+                                    return@future it
+                                }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        reportException(e)
+                    }
                 }
+
+                if (attempt < attempts) delay(250L * attempt)
             }
+
             createBitmap(64, 64)
         }
+
+    private fun scaleBitmap(bitmap: Bitmap, maxPx: Int): Bitmap? {
+        if (bitmap.width <= 0 || bitmap.height <= 0) return null
+        val scaled = if (bitmap.width <= maxPx && bitmap.height <= maxPx) {
+            bitmap
+        } else {
+            val scale = minOf(maxPx.toFloat() / bitmap.width, maxPx.toFloat() / bitmap.height)
+            Bitmap.createScaledBitmap(
+                bitmap,
+                (bitmap.width * scale).roundToInt().coerceAtLeast(1),
+                (bitmap.height * scale).roundToInt().coerceAtLeast(1),
+                true
+            )
+        }
+        return scaled.copy(Bitmap.Config.ARGB_8888, false)
+    }
 }

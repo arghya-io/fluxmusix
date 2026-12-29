@@ -18,6 +18,10 @@ import kotlinx.coroutines.flow.receiveAsFlow
  * Provides network connectivity monitoring for auto-play functionality
  */
 class NetworkConnectivityObserver(context: Context) {
+    companion object {
+        @Volatile
+        var isOfflineMode: Boolean = false
+    }
     private val connectivityManager =
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
@@ -60,6 +64,7 @@ class NetworkConnectivityObserver(context: Context) {
      * Check current connectivity state synchronously
      */
     fun isCurrentlyConnected(): Boolean {
+        if (isOfflineMode) return false
         return try {
             val activeNetwork = connectivityManager.activeNetwork
             val networkCapabilities = connectivityManager.getNetworkCapabilities(activeNetwork)
