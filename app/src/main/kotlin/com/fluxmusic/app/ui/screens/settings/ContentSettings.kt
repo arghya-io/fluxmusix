@@ -44,6 +44,7 @@ import com.fluxmusic.app.ui.utils.backToMain
 import com.fluxmusic.app.utils.rememberEnumPreference
 import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.utils.setAppLocale
+import com.fluxmusic.app.utils.NetworkConnectivityObserver
 import java.net.Proxy
 import java.util.Locale
 import androidx.core.net.toUri
