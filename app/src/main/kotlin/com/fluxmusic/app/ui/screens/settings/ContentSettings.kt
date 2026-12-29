@@ -44,7 +44,6 @@ import com.fluxmusic.app.ui.utils.backToMain
 import com.fluxmusic.app.utils.rememberEnumPreference
 import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.utils.setAppLocale
-import com.fluxmusic.app.utils.NetworkConnectivityObserver
 import java.net.Proxy
 import java.util.Locale
 import androidx.core.net.toUri
@@ -64,7 +63,6 @@ fun ContentSettings(
     val (contentCountry, onContentCountryChange) = rememberPreference(key = ContentCountryKey, defaultValue = "system")
     val (hideExplicit, onHideExplicitChange) = rememberPreference(key = HideExplicitKey, defaultValue = false)
     val (hideVideo, onHideVideoChange) = rememberPreference(key = HideVideoKey, defaultValue = false)
-    val (offlineMode, onOfflineModeChange) = rememberPreference(key = OfflineModeKey, defaultValue = false)
     val (proxyEnabled, onProxyEnabledChange) = rememberPreference(key = ProxyEnabledKey, defaultValue = false)
     val (proxyType, onProxyTypeChange) = rememberEnumPreference(key = ProxyTypeKey, defaultValue = Proxy.Type.HTTP)
     val (proxyUrl, onProxyUrlChange) = rememberPreference(key = ProxyUrlKey, defaultValue = "host:port")

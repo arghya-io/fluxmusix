@@ -94,13 +94,11 @@ class InnerTube {
             if (this@InnerTube.proxy != null) {
                 proxy = this@InnerTube.proxy
             }
-            config {
-                addInterceptor { chain ->
+            addInterceptor { chain ->
                 if (this@InnerTube.offlineMode) {
                     throw IOException("FluxMusix is in Offline Mode")
                 }
                 chain.proceed(chain.request())
-                }
             }
         }
 
