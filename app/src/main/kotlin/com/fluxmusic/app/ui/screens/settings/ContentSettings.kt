@@ -42,7 +42,6 @@ import com.fluxmusic.app.constants.*
 import com.fluxmusic.app.ui.component.*
 import com.fluxmusic.app.ui.utils.backToMain
 import com.fluxmusic.app.utils.rememberEnumPreference
-    val (offlineMode, onOfflineModeChange) = rememberPreference(key = OfflineModeKey, defaultValue = false)
 import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.utils.setAppLocale
 import com.fluxmusic.app.utils.NetworkConnectivityObserver
@@ -59,6 +58,7 @@ fun ContentSettings(
     val context = LocalContext.current
 
     // Used only before Android 13
+    val (offlineMode, onOfflineModeChange) = rememberPreference(key = OfflineModeKey, defaultValue = false)
     val (appLanguage, onAppLanguageChange) = rememberPreference(key = AppLanguageKey, defaultValue = SYSTEM_DEFAULT)
 
     val (contentLanguage, onContentLanguageChange) = rememberPreference(key = ContentLanguageKey, defaultValue = "system")
