@@ -82,6 +82,17 @@ import com.fluxmusic.app.models.MediaMetadata
 import com.fluxmusic.app.ui.component.LocalMenuState
 import com.fluxmusic.app.ui.menu.LyricsMenu
 import com.fluxmusic.app.utils.makeTimeString
+import android.widget.Toast
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import com.fluxmusic.app.ui.component.LyricsGlassStyle
+import com.fluxmusic.app.ui.component.LyricsImageCard
+import com.fluxmusic.app.utils.ComposeToImage
+import com.fluxmusic.app.utils.NetworkConnectivityObserver
+import me.bush.translator.Language
+import me.bush.translator.Translator
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -193,35 +204,81 @@ fun LyricsScreen(
         else LyricsUtils.findCurrentLineIndex(parsedLines, position)
     }
 
-    // Translate / Romanize toggle state
+    // Translate toggle state (uses bundled therealbush/translator: Language.AUTO -> Language.ENGLISH)
     var translateEnabled by remember(mediaMetadata.id) { mutableStateOf(false) }
+    var isTranslating by remember(mediaMetadata.id) { mutableStateOf(false) }
     var translatedMap by remember(mediaMetadata.id) { mutableStateOf<Map<Int, String>>(emptyMap()) }
 
     LaunchedEffect(translateEnabled, parsedLines) {
         if (translateEnabled && translatedMap.isEmpty() && parsedLines.isNotEmpty()) {
-            withContext(Dispatchers.Default) {
+            if (NetworkConnectivityObserver.isOfflineMode) {
+                Toast.makeText(context, "Disable Offline Mode to translate lyrics", Toast.LENGTH_SHORT).show()
+                translateEnabled = false
+                return@LaunchedEffect
+            }
+            isTranslating = true
+            withContext(Dispatchers.IO) {
                 val out = mutableMapOf<Int, String>()
-                parsedLines.forEachIndexed { idx, entry ->
-                    val t = entry.text
-                    if (t.isNotBlank()) {
-                        val romanized = when {
-                            LyricsUtils.isJapanese(t) -> runCatching { LyricsUtils.romanizeJapanese(t) }.getOrNull()
-                            LyricsUtils.isKorean(t) -> runCatching { LyricsUtils.romanizeKorean(t) }.getOrNull()
-                            else -> null
+                runCatching {
+                    val translator = Translator()
+                    val translatableIndices = parsedLines.mapIndexedNotNull { idx, e ->
+                        if (e.text.isNotBlank() && e.text.trim() != "♪") idx else null
+                    }
+                    if (translatableIndices.isNotEmpty()) {
+                        val sep = " <<<SEP>>> "
+                        val maxChars = 3500
+                        var cursor = 0
+                        while (cursor < translatableIndices.size) {
+                            val batch = mutableListOf<Int>()
+                            var chars = 0
+                            while (cursor < translatableIndices.size && batch.size < 40) {
+                                val idx = translatableIndices[cursor]
+                                val len = parsedLines[idx].text.length + sep.length
+                                if (batch.isEmpty() || chars + len <= maxChars) {
+                                    batch.add(idx)
+                                    chars += len
+                                    cursor++
+                                } else break
+                            }
+                            val joined = batch.joinToString(sep) { parsedLines[it].text }
+                            val result = translator.translateBlocking(joined, Language.ENGLISH, Language.AUTO).translatedText
+                            val parts = result.split(Regex("\\s*<<<SEP>>>\\s*"))
+                            if (parts.size == batch.size) {
+                                batch.indices.forEach { i ->
+                                    val tr = parts[i].trim()
+                                    if (tr.isNotBlank() && !tr.equals(parsedLines[batch[i]].text.trim(), ignoreCase = true)) {
+                                        out[batch[i]] = tr
+                                    }
+                                }
+                            } else {
+                                batch.forEach { idx ->
+                                    runCatching {
+                                        val tr = translator.translateBlocking(parsedLines[idx].text, Language.ENGLISH, Language.AUTO).translatedText.trim()
+                                        if (tr.isNotBlank() && !tr.equals(parsedLines[idx].text.trim(), ignoreCase = true)) {
+                                            out[idx] = tr
+                                        }
+                                    }
+                                }
+                            }
                         }
-                        if (!romanized.isNullOrBlank() && romanized != t) {
-                            out[idx] = romanized
-                        }
+                    }
+                }.onFailure {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, "Translation failed: ${it.message}", Toast.LENGTH_SHORT).show()
                     }
                 }
                 translatedMap = out
             }
+            isTranslating = false
         }
     }
 
-    // 2-Step Share -> Select Lyrics state
+    // 2-Step Share -> Select Lyrics -> Image Card Export state
     var isSelectingLyrics by remember(mediaMetadata.id) { mutableStateOf(false) }
     var selectedIndices by remember(mediaMetadata.id) { mutableStateOf<Set<Int>>(emptySet()) }
+    var showImageShareDialog by remember(mediaMetadata.id) { mutableStateOf(false) }
+    var shareLyricsText by remember(mediaMetadata.id) { mutableStateOf("") }
+    var isExportingImage by remember { mutableStateOf(false) }
 
     BackHandler(enabled = isSelectingLyrics) {
         isSelectingLyrics = false
@@ -472,15 +529,12 @@ fun LyricsScreen(
                                     .sorted()
                                     .mapNotNull { idx -> parsedLines.getOrNull(idx)?.text?.takeIf { it.isNotBlank() } }
                                     .joinToString("\n")
-                                val artistName = mediaMetadata.artists.joinToString { it.name }.ifBlank { "Unknown Artist" }
-                                val sharePayload = "\"$chosenText\"\n— ${mediaMetadata.title} by $artistName"
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, sharePayload)
+                                if (chosenText.isNotBlank()) {
+                                    shareLyricsText = chosenText
+                                    showImageShareDialog = true
+                                    isSelectingLyrics = false
+                                    selectedIndices = emptySet()
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "Share lyrics"))
-                                isSelectingLyrics = false
-                                selectedIndices = emptySet()
                             }
                         },
                         enabled = hasSelection,
@@ -522,7 +576,7 @@ fun LyricsScreen(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Translate",
+                                text = if (isTranslating) "Translating..." else "Translate",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (translateEnabled) Color.Black else Color.White
@@ -611,5 +665,87 @@ fun LyricsScreen(
                 }
             }
         }
+    }
+
+    if (showImageShareDialog && shareLyricsText.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = { if (!isExportingImage) showImageShareDialog = false },
+            containerColor = Color(0xFF141416),
+            title = {
+                Text(
+                    text = "Share Lyrics Card",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(320.dp)
+                            .clip(RoundedCornerShape(20.dp))
+                    ) {
+                        LyricsImageCard(
+                            lyricText = shareLyricsText,
+                            mediaMetadata = mediaMetadata,
+                            glassStyle = LyricsGlassStyle.FrostedDark,
+                        )
+                    }
+                    if (isExportingImage) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !isExportingImage,
+                    onClick = {
+                        isExportingImage = true
+                        coroutineScope.launch {
+                            try {
+                                val image = ComposeToImage.createLyricsImage(
+                                    context = context,
+                                    coverArtUrl = mediaMetadata.thumbnailUrl,
+                                    songTitle = mediaMetadata.title,
+                                    artistName = mediaMetadata.artists.joinToString { it.name },
+                                    lyrics = shareLyricsText,
+                                    width = 1080,
+                                    height = 1080,
+                                    glassStyle = LyricsGlassStyle.FrostedDark,
+                                )
+                                val uri = ComposeToImage.saveBitmapAsFile(
+                                    context,
+                                    image,
+                                    "lyrics_${System.currentTimeMillis()}"
+                                )
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "image/png"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share Lyrics"))
+                                showImageShareDialog = false
+                            } catch (e: Exception) {
+                                Toast.makeText(context, "Failed to create image: ${e.message}", Toast.LENGTH_SHORT).show()
+                            } finally {
+                                isExportingImage = false
+                            }
+                        }
+                    }
+                ) {
+                    Text(if (isExportingImage) "Creating..." else "Share Image")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isExportingImage,
+                    onClick = { showImageShareDialog = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 }

@@ -12,7 +12,9 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.minutes
 
@@ -38,7 +40,9 @@ class SleepTimer(
             sleepTimerJob =
                 scope.launch {
                     delay(minute.minutes)
-                    player.pause()
+                    withContext(Dispatchers.Main) {
+                        player.pause()
+                    }
                     triggerTime = -1L
                 }
         }
@@ -56,7 +60,9 @@ class SleepTimer(
         sleepTimerJob =
             scope.launch {
                 delay(durationMs)
-                player.pause()
+                withContext(Dispatchers.Main) {
+                    player.pause()
+                }
                 triggerTime = -1L
             }
     }

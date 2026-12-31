@@ -33,6 +33,9 @@ import androidx.compose.ui.platform.LocalContext
 import com.fluxmusic.app.App.Companion.forgetAccount
 import com.fluxmusic.app.utils.rememberPreference
 import com.fluxmusic.app.constants.InnerTubeCookieKey
+import com.fluxmusic.app.constants.OfflineModeKey
+import com.fluxmusic.app.utils.NetworkConnectivityObserver
+import com.fluxmusic.app.innertube.YouTube
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,6 +49,7 @@ fun FluxMusixSettingsScreen(
     val isLoggedIn = accountName != "Guest" && !accountName.isNullOrEmpty()
     var showLogoutDialog by remember { mutableStateOf(false) }
     val (innerTubeCookie, onInnerTubeCookieChange) = rememberPreference(InnerTubeCookieKey, "")
+    val (offlineMode, onOfflineModeChange) = rememberPreference(OfflineModeKey, false)
 
     Scaffold(
         topBar = {
@@ -161,6 +165,50 @@ fun FluxMusixSettingsScreen(
                     title = "Content",
                     onClick = { navController.navigate("settings/content") }
                 )
+            }
+
+            item {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            val next = !offlineMode
+                            onOfflineModeChange(next)
+                            YouTube.offlineMode = next
+                            NetworkConnectivityObserver.isOfflineMode = next
+                        }
+                        .padding(horizontal = 20.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.offline),
+                        contentDescription = null,
+                        tint = if (offlineMode) MaterialTheme.colorScheme.primary else Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Spacer(modifier = Modifier.width(20.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Offline Mode",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = Color.White,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (offlineMode) "Internet disabled • Local & downloaded only" else "Block all internet usage for FluxMusix",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.6f)
+                        )
+                    }
+                    Switch(
+                        checked = offlineMode,
+                        onCheckedChange = { enabled ->
+                            onOfflineModeChange(enabled)
+                            YouTube.offlineMode = enabled
+                            NetworkConnectivityObserver.isOfflineMode = enabled
+                        }
+                    )
+                }
             }
 
             item {

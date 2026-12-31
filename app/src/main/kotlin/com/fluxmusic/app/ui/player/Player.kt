@@ -39,6 +39,7 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -427,15 +428,25 @@ fun BottomSheetPlayer(
     var sleepSeconds by remember { mutableIntStateOf(0) }
 
     // Live countdown sync into the HH:MM:SS wheel while Sleep Timer is active
+    var isWheelBeingDragged by remember { mutableStateOf(false) }
     LaunchedEffect(showSleepTimerDialog, sleepTimerEnabled) {
         if (showSleepTimerDialog && sleepTimerEnabled) {
             while (isActive && playerConnection.service.sleepTimer.isActive) {
-                val remSec = ((playerConnection.service.sleepTimer.triggerTime - System.currentTimeMillis()) / 1000L)
-                    .coerceAtLeast(0L)
-                sleepHours = ((remSec / 3600L) % 24L).toInt()
-                sleepMinutes = ((remSec % 3600L) / 60L).toInt()
-                sleepSeconds = (remSec % 60L).toInt()
-                delay(500L)
+                if (!isWheelBeingDragged) {
+                    val remMs = (playerConnection.service.sleepTimer.triggerTime - System.currentTimeMillis())
+                        .coerceAtLeast(0L)
+                    val remSec = (remMs / 1000L).coerceAtLeast(0L)
+                    sleepHours = ((remSec / 3600L) % 24L).toInt()
+                    sleepMinutes = ((remSec % 3600L) / 60L).toInt()
+                    sleepSeconds = (remSec % 60L).toInt()
+                    if (remMs <= 0L) break
+                }
+                delay(250L)
+            }
+            if (!playerConnection.service.sleepTimer.isActive) {
+                sleepHours = 0
+                sleepMinutes = 0
+                sleepSeconds = 0
             }
         }
     }
@@ -490,6 +501,7 @@ fun BottomSheetPlayer(
                         hours = sleepHours,
                         minutes = sleepMinutes,
                         seconds = sleepSeconds,
+                        onUserDraggingChange = { isWheelBeingDragged = it },
                         onHoursChange = { h ->
                             sleepHours = h
                             if (sleepTimerEnabled) {
@@ -1817,16 +1829,45 @@ private fun SpotifyPlayerContent(
                             parsedLyricsEntries.isNotEmpty() -> {
                                 val startIdx = (activeLyricIndex - 1).coerceAtLeast(0)
                                 val previewSlice = parsedLyricsEntries.drop(startIdx).take(5)
-                                previewSlice.forEachIndexed { offset, entry ->
-                                    val absoluteIdx = startIdx + offset
-                                    val isCurrent = absoluteIdx == activeLyricIndex
-                                    Text(
-                                        text = entry.text,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = if (isCurrent) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.Bold,
-                                        color = if (isCurrent) Color.White else Color.White.copy(alpha = 0.72f),
-                                        modifier = Modifier.padding(vertical = 4.dp)
-                                    )
+                                AnimatedContent(
+                                    targetState = startIdx,
+                                    transitionSpec = {
+                                        (slideInVertically(animationSpec = tween(320)) { it / 4 } + fadeIn(tween(280))) togetherWith
+                                            (slideOutVertically(animationSpec = tween(240)) { -it / 4 } + fadeOut(tween(200)))
+                                    },
+                                    label = "lyricsPreviewSlide"
+                                ) { sliceStart ->
+                                    Column(modifier = Modifier.fillMaxWidth()) {
+                                        parsedLyricsEntries.drop(sliceStart).take(5).forEachIndexed { offset, entry ->
+                                            val absoluteIdx = sliceStart + offset
+                                            val isCurrent = absoluteIdx == activeLyricIndex
+                                            val lineColor by androidx.compose.animation.animateColorAsState(
+                                                targetValue = if (isCurrent) Color.White else Color.White.copy(alpha = 0.56f),
+                                                animationSpec = tween(260),
+                                                label = "previewLineColor"
+                                            )
+                                            val lineScale by androidx.compose.animation.core.animateFloatAsState(
+                                                targetValue = if (isCurrent) 1.06f else 0.98f,
+                                                animationSpec = tween(280),
+                                                label = "previewLineScale"
+                                            )
+                                            Text(
+                                                text = entry.text.ifBlank { "♪" },
+                                                fontSize = if (isCurrent) 21.sp else 16.sp,
+                                                lineHeight = if (isCurrent) 27.sp else 22.sp,
+                                                fontWeight = if (isCurrent) androidx.compose.ui.text.font.FontWeight.ExtraBold else androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                                color = lineColor,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(vertical = if (isCurrent) 6.dp else 3.dp)
+                                                    .graphicsLayer {
+                                                        scaleX = lineScale
+                                                        scaleY = lineScale
+                                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
+                                                    }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                             plainLyricsLines.isNotEmpty() -> {
@@ -2276,6 +2317,7 @@ private fun SleepTimerWheelPicker(
     onHoursChange: (Int) -> Unit,
     onMinutesChange: (Int) -> Unit,
     onSecondsChange: (Int) -> Unit,
+    onUserDraggingChange: (Boolean) -> Unit = {},
 ) {
     val hourValues = remember { (0..23).toList() }
     val minSecValues = remember { (0..59).toList() }
@@ -2322,6 +2364,7 @@ private fun SleepTimerWheelPicker(
                     values = hourValues,
                     selectedValue = hours,
                     onValueSelected = onHoursChange,
+                    onDraggingChange = onUserDraggingChange,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -2335,6 +2378,7 @@ private fun SleepTimerWheelPicker(
                     values = minSecValues,
                     selectedValue = minutes,
                     onValueSelected = onMinutesChange,
+                    onDraggingChange = onUserDraggingChange,
                     modifier = Modifier.weight(1f)
                 )
                 Text(
@@ -2348,6 +2392,7 @@ private fun SleepTimerWheelPicker(
                     values = minSecValues,
                     selectedValue = seconds,
                     onValueSelected = onSecondsChange,
+                    onDraggingChange = onUserDraggingChange,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -2360,6 +2405,7 @@ private fun SleepTimerWheelColumn(
     values: List<Int>,
     selectedValue: Int,
     onValueSelected: (Int) -> Unit,
+    onDraggingChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val itemHeight = 40.dp
@@ -2367,6 +2413,9 @@ private fun SleepTimerWheelColumn(
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = initialIndex)
     val flingBehavior = rememberSnapFlingBehavior(lazyListState = listState)
     val scope = rememberCoroutineScope()
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    var isProgrammaticScroll by remember { mutableStateOf(false) }
+    var hasPendingUserScroll by remember { mutableStateOf(false) }
 
     val centeredIndex by remember {
         derivedStateOf {
@@ -2378,19 +2427,36 @@ private fun SleepTimerWheelColumn(
         }
     }
 
-    LaunchedEffect(selectedValue, listState.isScrollInProgress) {
-        if (!listState.isScrollInProgress) {
+    LaunchedEffect(isUserDragging) {
+        onDraggingChange(isUserDragging)
+        if (isUserDragging) {
+            hasPendingUserScroll = true
+        }
+    }
+
+    // Smoothly auto-rotate backwards towards 00:00:00 (or forward on +5 min) without cancelling mid-scroll
+    LaunchedEffect(selectedValue) {
+        if (!isUserDragging && !hasPendingUserScroll) {
             val targetIdx = values.indexOf(selectedValue).coerceAtLeast(0)
             if (targetIdx != centeredIndex) {
-                listState.animateScrollToItem(targetIdx)
+                isProgrammaticScroll = true
+                try {
+                    listState.animateScrollToItem(targetIdx)
+                } finally {
+                    isProgrammaticScroll = false
+                }
             }
         }
     }
 
-    LaunchedEffect(centeredIndex, listState.isScrollInProgress) {
-        if (listState.isScrollInProgress) {
+    // Only notify parent when the user dragged or tapped the wheel — never during countdown ticks
+    LaunchedEffect(centeredIndex, listState.isScrollInProgress, isUserDragging) {
+        if (hasPendingUserScroll && !isProgrammaticScroll) {
             values.getOrNull(centeredIndex)?.let { v ->
                 if (v != selectedValue) onValueSelected(v)
+            }
+            if (!isUserDragging && !listState.isScrollInProgress) {
+                hasPendingUserScroll = false
             }
         }
     }
@@ -2418,6 +2484,7 @@ private fun SleepTimerWheelColumn(
                     .fillMaxWidth()
                     .height(itemHeight)
                     .clickable {
+                        hasPendingUserScroll = true
                         scope.launch {
                             listState.animateScrollToItem(index)
                         }
