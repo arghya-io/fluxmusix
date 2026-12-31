@@ -61,6 +61,16 @@ class SleepTimer(
             }
     }
 
+    fun addDuration(deltaMs: Long) {
+        val baseRemaining =
+            if (triggerTime > System.currentTimeMillis()) {
+                triggerTime - System.currentTimeMillis()
+            } else {
+                0L
+            }
+        startDuration((baseRemaining + deltaMs).coerceAtLeast(1_000L))
+    }
+
     fun clear() {
         sleepTimerJob?.cancel()
         sleepTimerJob = null

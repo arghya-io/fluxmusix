@@ -202,6 +202,7 @@ import com.fluxmusic.app.ui.component.COLLAPSED_ANCHOR
 import com.fluxmusic.app.ui.component.DISMISSED_ANCHOR
 import com.fluxmusic.app.ui.component.EXPANDED_ANCHOR
 import com.fluxmusic.app.ui.component.IconButton
+import com.fluxmusic.app.utils.Updater
 
 import com.fluxmusic.app.ui.component.LocalBottomSheetPageState
 import com.fluxmusic.app.ui.component.LocalMenuState
@@ -472,6 +473,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+            var hasUpdateAvailable by remember { mutableStateOf(false) }
+
             LaunchedEffect(Unit) {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(
@@ -482,13 +485,18 @@ class MainActivity : ComponentActivity() {
                     notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                 }
 
-                // Update checker disabled - IzzyOnDroid handles updates
-                // if (System.currentTimeMillis() - Updater.lastCheckTime > 1.days.inWholeMilliseconds) {
-                //     Updater.getLatestVersionName().onSuccess {
-                //         latestVersionName = it
-                //     }
-                // }
-                // com.fluxmusic.app.utils.UpdateNotificationManager.checkForUpdates(this@MainActivity)
+                if (!com.fluxmusic.app.utils.NetworkConnectivityObserver.isOfflineMode) {
+                    val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? android.net.ConnectivityManager
+                    val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                    val isOnline = caps?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+                    if (isOnline) {
+                        kotlinx.coroutines.withContext(Dispatchers.IO) {
+                            Updater.getLatestVersionName().onSuccess { latest ->
+                                hasUpdateAvailable = com.fluxmusic.app.utils.compareVersions(latest, BuildConfig.VERSION_NAME) > 0
+                            }
+                        }
+                    }
+                }
             }
 
             // Use remembered instances so the same state object is used everywhere
@@ -1005,6 +1013,7 @@ class MainActivity : ComponentActivity() {
                         LocalBottomSheetPageState provides bottomSheetPageState,
                         LocalMenuState provides menuState,
                         LocalOpenDrawer provides { coroutineScope.launch { drawerState.open() } },
+                        LocalHasUpdate provides hasUpdateAvailable,
                     ) {
                         ModalNavigationDrawer(
                             drawerState = drawerState,
@@ -1116,12 +1125,33 @@ class MainActivity : ComponentActivity() {
                                             navController.navigate("settings/update")
                                         },
                                         icon = {
-                                            Icon(
-                                                painter = painterResource(R.drawable.update),
-                                                contentDescription = stringResource(R.string.your_updates),
-                                                modifier = Modifier.size(22.dp)
-                                            )
+                                            Box {
+                                                Icon(
+                                                    painter = painterResource(R.drawable.update),
+                                                    contentDescription = stringResource(R.string.your_updates),
+                                                    modifier = Modifier.size(22.dp)
+                                                )
+                                                if (hasUpdateAvailable) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .align(Alignment.TopEnd)
+                                                            .size(8.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(0xFFFF3B30))
+                                                    )
+                                                }
+                                            }
                                         },
+                                        badge = if (hasUpdateAvailable) {
+                                            {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(9.dp)
+                                                        .clip(CircleShape)
+                                                        .background(Color(0xFFFF3B30))
+                                                )
+                                            }
+                                        } else null,
                                         colors = drawerItemColors,
                                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                                     )
@@ -1833,3 +1863,4 @@ val LocalPlayerAwareWindowInsets =
 val LocalDownloadUtil = staticCompositionLocalOf<DownloadUtil> { error("No DownloadUtil provided") }
 val LocalSyncUtils = staticCompositionLocalOf<SyncUtils> { error("No SyncUtils provided") }
 val LocalOpenDrawer = compositionLocalOf<() -> Unit> { {} }
+val LocalHasUpdate = compositionLocalOf { false }

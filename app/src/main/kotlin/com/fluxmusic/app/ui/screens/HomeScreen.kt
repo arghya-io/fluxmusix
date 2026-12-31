@@ -49,6 +49,7 @@ import com.fluxmusic.app.innertube.utils.parseCookieString
 import com.fluxmusic.app.LocalDatabase
 import com.fluxmusic.app.LocalPlayerAwareWindowInsets
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,6 +68,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import coil3.compose.AsyncImage
 import com.fluxmusic.app.LocalOpenDrawer
+import com.fluxmusic.app.LocalHasUpdate
 import com.fluxmusic.app.constants.AccountNameKey
 import com.fluxmusic.app.extensions.togglePlayPause
 import com.fluxmusic.app.LocalPlayerConnection
@@ -320,6 +322,7 @@ fun HomeScreen(
             ) {
                 item(key = "home_avatar_and_chips") {
                     val avatarInitial = accountName.orEmpty().ifBlank { "F" }.firstOrNull()?.uppercase() ?: "F"
+                    val hasUpdate = LocalHasUpdate.current
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -327,19 +330,35 @@ fun HomeScreen(
                             .padding(start = 12.dp, top = 8.dp, bottom = 4.dp)
                     ) {
                         Box(
-                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(36.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.primary)
+                                .size(38.dp)
                                 .clickable { openDrawer() }
                         ) {
-                            Text(
-                                text = avatarInitial,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimary,
-                            )
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .align(Alignment.Center)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary)
+                            ) {
+                                Text(
+                                    text = avatarInitial,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                )
+                            }
+                            if (hasUpdate) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(11.dp)
+                                        .align(Alignment.TopEnd)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFFFF3B30))
+                                        .border(1.5.dp, MaterialTheme.colorScheme.background, CircleShape)
+                                )
+                            }
                         }
 
                         if (showHomeCategoryChips && !homePage?.chips.isNullOrEmpty()) {

@@ -190,6 +190,9 @@ object YTPlayerUtils {
         networkMetered: Boolean?,
         avoidCodecs: Set<String>,
     ): PlaybackData {
+        if (NetworkConnectivityObserver.isOfflineMode) {
+            throw java.io.IOException("Offline mode is enabled")
+        }
         Timber.tag(logTag).i("Fetching player response for videoId: $videoId, playlistId: $playlistId")
         val signatureTimestamp = getSignatureTimestampOrNull(videoId)
         Timber.tag(logTag).v("Signature timestamp: $signatureTimestamp")

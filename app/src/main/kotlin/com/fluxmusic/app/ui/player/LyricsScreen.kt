@@ -5,54 +5,46 @@
 
 package com.fluxmusic.app.ui.player
 
-import com.fluxmusic.app.ui.component.FluxMusixLoader
+import android.content.Intent
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.lerp
-import kotlin.math.floor
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material3.ripple
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,76 +52,42 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.zIndex
 import androidx.compose.ui.unit.dp
-import android.content.res.Configuration
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
-import androidx.media3.common.Player
-import androidx.media3.common.Player.STATE_BUFFERING
 import androidx.media3.common.Player.STATE_READY
+import androidx.navigation.NavController
 import androidx.palette.graphics.Palette
-import androidx.core.graphics.drawable.toBitmap
-import coil3.compose.AsyncImage
 import coil3.imageLoader
 import coil3.request.ImageRequest
 import coil3.request.allowHardware
-import coil3.size.Size
 import coil3.toBitmap
 import com.fluxmusic.app.LocalDatabase
-import android.net.Uri
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.graphics.ColorMatrix
 import com.fluxmusic.app.LocalPlayerConnection
 import com.fluxmusic.app.R
-import com.fluxmusic.app.constants.PlayerBackgroundStyle
-import com.fluxmusic.app.constants.PlayerBackgroundStyleKey
-import com.fluxmusic.app.constants.SliderStyle
-import com.fluxmusic.app.constants.SliderStyleKey
-import com.fluxmusic.app.constants.ThumbnailCornerRadius
 import com.fluxmusic.app.db.entities.LyricsEntity
-import com.fluxmusic.app.extensions.togglePlayPause
-import com.fluxmusic.app.extensions.toggleRepeatMode
-import com.fluxmusic.app.lyrics.LyricsHelper
+import com.fluxmusic.app.lyrics.LyricsEntry
+import com.fluxmusic.app.lyrics.LyricsUtils
 import com.fluxmusic.app.models.MediaMetadata
-import com.fluxmusic.app.ui.component.Lyrics
-import com.fluxmusic.app.ui.component.LyricsV2
-import com.fluxmusic.app.constants.UseLyricsV2Key
 import com.fluxmusic.app.ui.component.LocalMenuState
-import com.fluxmusic.app.ui.component.BigSeekBar
-import androidx.navigation.NavController
 import com.fluxmusic.app.ui.menu.LyricsMenu
-import com.fluxmusic.app.ui.theme.PlayerColorExtractor
-import com.fluxmusic.app.utils.rememberEnumPreference
-import com.fluxmusic.app.utils.rememberPreference
-import com.fluxmusic.app.constants.PlayerCustomImageUriKey
-import com.fluxmusic.app.constants.PlayerCustomBlurKey
-import com.fluxmusic.app.constants.PlayerCustomContrastKey
-import com.fluxmusic.app.constants.PlayerCustomBrightnessKey
-import com.fluxmusic.app.constants.DisableBlurKey
+import com.fluxmusic.app.utils.makeTimeString
 import dagger.hilt.android.EntryPointAccessors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlin.runCatching
-import com.fluxmusic.app.utils.makeTimeString
-import androidx.compose.ui.text.style.TextAlign
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -148,39 +106,23 @@ fun LyricsScreen(
 
     val playbackState by playerConnection.playbackState.collectAsState()
     val isPlaying by playerConnection.isPlaying.collectAsState()
-    val repeatMode by playerConnection.repeatMode.collectAsState()
-    val shuffleModeEnabled by playerConnection.shuffleModeEnabled.collectAsState()
-    val playerVolume = playerConnection.service.playerVolume.collectAsState()
-    
-    // slider style preference
-    val sliderStyle by rememberEnumPreference(SliderStyleKey, SliderStyle.Standard)
     val currentLyrics by playerConnection.currentLyrics.collectAsState(initial = null)
-    val (useLyricsV2) = rememberPreference(UseLyricsV2Key, defaultValue = false)
 
-    // Auto-fetch lyrics when no lyrics found (same logic as refetch)
+    // Auto-fetch lyrics when not cached in DB
     LaunchedEffect(mediaMetadata.id, currentLyrics) {
         if (currentLyrics == null) {
-            // Small delay to ensure database state is stable
-            delay(500)
-            
-            coroutineScope.launch(Dispatchers.IO) {
+            delay(350)
+            withContext(Dispatchers.IO) {
                 try {
-                    // Get LyricsHelper from Hilt
                     val entryPoint = EntryPointAccessors.fromApplication(
                         context.applicationContext,
                         com.fluxmusic.app.di.LyricsHelperEntryPoint::class.java
                     )
-                    val lyricsHelper = entryPoint.lyricsHelper()
-                    
-                    // Fetch lyrics automatically
-                    val lyrics = lyricsHelper.getLyrics(mediaMetadata)
-                    
-                    // Save to database
+                    val fetched = entryPoint.lyricsHelper().getLyrics(mediaMetadata)
                     database.query {
-                        upsert(LyricsEntity(mediaMetadata.id, lyrics))
+                        upsert(LyricsEntity(mediaMetadata.id, fetched))
                     }
-                } catch (e: Exception) {
-                    // Handle error silently - user can manually refetch if needed
+                } catch (_: Exception) {
                 }
             }
         }
@@ -189,717 +131,482 @@ fun LyricsScreen(
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(C.TIME_UNSET) }
     var sliderPosition by remember { mutableStateOf<Long?>(null) }
-    
-    // Track loading state: when buffering or when user is seeking
-    val isLoading = playbackState == STATE_BUFFERING || sliderPosition != null
-
-    val playerBackground by rememberEnumPreference(PlayerBackgroundStyleKey, PlayerBackgroundStyle.DEFAULT)
-    val (disableBlur) = rememberPreference(DisableBlurKey, true)
-
-    val (playerCustomImageUri) = rememberPreference(PlayerCustomImageUriKey, "")
-    val (playerCustomBlur) = rememberPreference(PlayerCustomBlurKey, 0f)
-    val (playerCustomContrast) = rememberPreference(PlayerCustomContrastKey, 1f)
-    val (playerCustomBrightness) = rememberPreference(PlayerCustomBrightnessKey, 1f)
-
-    var gradientColors by remember { mutableStateOf<List<Color>>(emptyList()) }
-    val gradientColorsCache = remember { mutableMapOf<String, List<Color>>() }
-
-    val defaultGradientColors = listOf(MaterialTheme.colorScheme.surface, MaterialTheme.colorScheme.surfaceVariant)
-    val fallbackColor = MaterialTheme.colorScheme.surface.toArgb()
-
-    LaunchedEffect(mediaMetadata.id, playerBackground) {
-        if (playerBackground == PlayerBackgroundStyle.GRADIENT || playerBackground == PlayerBackgroundStyle.COLORING || playerBackground == PlayerBackgroundStyle.BLUR_GRADIENT || playerBackground == PlayerBackgroundStyle.GLOW || playerBackground == PlayerBackgroundStyle.GLOW_ANIMATED) {
-            if (mediaMetadata.thumbnailUrl != null) {
-                val cachedColors = gradientColorsCache[mediaMetadata.id]
-                if (cachedColors != null) {
-                    gradientColors = cachedColors
-                } else {
-                    val request = ImageRequest.Builder(context)
-                        .data(mediaMetadata.thumbnailUrl)
-                        .size(Size(PlayerColorExtractor.Config.IMAGE_SIZE, PlayerColorExtractor.Config.IMAGE_SIZE))
-                        .allowHardware(false)
-                        .memoryCacheKey("gradient_${mediaMetadata.id}")
-                        .build()
-
-                    val execResult = runCatching {
-                        withContext(Dispatchers.IO) {
-                            context.imageLoader.execute(request)
-                        }
-                    }.getOrNull()
-
-                    val result = execResult?.image
-
-                    if (result != null) {
-                        val bitmap = result.toBitmap()
-                        val palette = withContext(Dispatchers.Default) {
-                            Palette.from(bitmap)
-                                .maximumColorCount(PlayerColorExtractor.Config.MAX_COLOR_COUNT)
-                                .resizeBitmapArea(PlayerColorExtractor.Config.BITMAP_AREA)
-                                .generate()
-                        }
-
-                        val extractedColors = PlayerColorExtractor.extractGradientColors(
-                            palette = palette,
-                            fallbackColor = fallbackColor
-                        )
-
-                        gradientColorsCache[mediaMetadata.id] = extractedColors
-                        gradientColors = extractedColors
-                    } else {
-                        gradientColors = defaultGradientColors
-                    }
-                }
-            } else {
-                gradientColors = emptyList()
-            }
-        } else {
-            gradientColors = emptyList()
-        }
-    }
-
-    val textBackgroundColor = when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.onBackground
-        PlayerBackgroundStyle.BLUR -> Color.White
-        PlayerBackgroundStyle.GRADIENT -> Color.White
-        PlayerBackgroundStyle.COLORING -> Color.White
-        PlayerBackgroundStyle.BLUR_GRADIENT -> Color.White
-        PlayerBackgroundStyle.GLOW -> Color.White
-        PlayerBackgroundStyle.GLOW_ANIMATED -> Color.White
-        PlayerBackgroundStyle.CUSTOM -> Color.White
-    }
-
-    val icBackgroundColor = when (playerBackground) {
-        PlayerBackgroundStyle.DEFAULT -> MaterialTheme.colorScheme.surface
-        PlayerBackgroundStyle.BLUR -> Color.Black
-        PlayerBackgroundStyle.GRADIENT -> Color.Black
-        PlayerBackgroundStyle.COLORING -> Color.Black
-        PlayerBackgroundStyle.BLUR_GRADIENT -> Color.Black
-        PlayerBackgroundStyle.GLOW -> Color.Black
-        PlayerBackgroundStyle.GLOW_ANIMATED -> Color.Black
-        PlayerBackgroundStyle.CUSTOM -> Color.Black
-    }
 
     LaunchedEffect(playbackState) {
         if (playbackState == STATE_READY) {
             while (isActive) {
-                delay(100)
+                delay(150)
                 position = player.currentPosition
                 duration = player.duration
             }
         }
     }
 
-    BackHandler(onBack = onBackClick)
-
-    Box(modifier = modifier.fillMaxSize()) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            PlayerBackground(
-                playerBackground = playerBackground,
-                mediaMetadata = mediaMetadata,
-                gradientColors = gradientColors,
-                disableBlur = disableBlur,
-                playerCustomImageUri = playerCustomImageUri,
-                playerCustomBlur = playerCustomBlur,
-                playerCustomContrast = playerCustomContrast,
-                playerCustomBrightness = playerCustomBrightness
-            )
+    // Extract artwork tint color (dark rich Spotify-style maroon/color tint)
+    var bgTintColor by remember(mediaMetadata.id) { mutableStateOf(Color(0xFF4A0A0E)) }
+    LaunchedEffect(mediaMetadata.thumbnailUrl) {
+        val url = mediaMetadata.thumbnailUrl ?: return@LaunchedEffect
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val request = ImageRequest.Builder(context)
+                    .data(url)
+                    .allowHardware(false)
+                    .build()
+                val bitmap = context.imageLoader.execute(request).image?.toBitmap()
+                if (bitmap != null) {
+                    val palette = Palette.from(bitmap).generate()
+                    val picked = palette.getDarkVibrantColor(
+                        palette.getVibrantColor(
+                            palette.getDarkMutedColor(Color(0xFF4A0A0E).toArgb())
+                        )
+                    )
+                    val raw = Color(picked)
+                    bgTintColor = lerp(raw, Color(0xFF140608), 0.38f)
+                }
+            }
         }
+    }
 
-        // Check orientation and layout accordingly
-        when (LocalConfiguration.current.orientation) {
-            Configuration.ORIENTATION_LANDSCAPE -> {
-                // Landscape layout - split screen horizontally
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.systemBars)
-                ) {
-                    // Unified header across full width
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 16.dp)
-                            .zIndex(1f),  // Ensure header is above content
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        // Down arrow button (left)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(
-                                        bounded = true,
-                                        radius = 16.dp
-                                    )
-                                ) { onBackClick() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.expand_more),
-                                contentDescription = stringResource(R.string.close),
-                                tint = textBackgroundColor,
-                                modifier = Modifier.size(24.dp)
-                            )
+    // Parse synced or plain lyrics
+    val parsedLines: List<LyricsEntry> = remember(currentLyrics?.lyrics, duration) {
+        val raw = currentLyrics?.lyrics
+        when {
+            raw.isNullOrBlank() || raw == LyricsEntity.LYRICS_NOT_FOUND -> emptyList()
+            LyricsUtils.isTtml(raw) -> LyricsUtils.parseTtml(
+                raw,
+                (duration / 1000L).toInt().takeIf { it > 0 }
+            )
+            raw.contains("[") -> LyricsUtils.parseLyrics(raw)
+            else -> raw.lines().mapIndexed { idx, line ->
+                LyricsEntry(time = idx * 4000L, text = line.trim())
+            }
+        }
+    }
+
+    val isSynced = remember(currentLyrics?.lyrics) {
+        val raw = currentLyrics?.lyrics.orEmpty()
+        raw.contains("[") || LyricsUtils.isTtml(raw)
+    }
+
+    val activeLineIndex = remember(parsedLines, position, isSynced) {
+        if (!isSynced || parsedLines.isEmpty()) -1
+        else LyricsUtils.findCurrentLineIndex(parsedLines, position)
+    }
+
+    // Translate / Romanize toggle state
+    var translateEnabled by remember(mediaMetadata.id) { mutableStateOf(false) }
+    var translatedMap by remember(mediaMetadata.id) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+
+    LaunchedEffect(translateEnabled, parsedLines) {
+        if (translateEnabled && translatedMap.isEmpty() && parsedLines.isNotEmpty()) {
+            withContext(Dispatchers.Default) {
+                val out = mutableMapOf<Int, String>()
+                parsedLines.forEachIndexed { idx, entry ->
+                    val t = entry.text
+                    if (t.isNotBlank()) {
+                        val romanized = when {
+                            LyricsUtils.isJapanese(t) -> runCatching { LyricsUtils.romanizeJapanese(t) }.getOrNull()
+                            LyricsUtils.isKorean(t) -> runCatching { LyricsUtils.romanizeKorean(t) }.getOrNull()
+                            else -> null
                         }
-                        
-                        // Now Playing info in center
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.now_playing),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = textBackgroundColor
-                            )
-                            Text(
-                                text = mediaMetadata.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = textBackgroundColor.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        
-                        // More button (right)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(
-                                        bounded = true,
-                                        radius = 16.dp
-                                    )
-                                ) {
-                                    menuState.show {
-                                        LyricsMenu(
-                                            lyricsProvider = { currentLyrics },
-                                            mediaMetadataProvider = { mediaMetadata },
-                                            onDismiss = menuState::dismiss
-                                        )
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.more_horiz),
-                                contentDescription = stringResource(R.string.more_options),
-                                tint = textBackgroundColor,
-                                modifier = Modifier.size(20.dp)
-                            )
+                        if (!romanized.isNullOrBlank() && romanized != t) {
+                            out[idx] = romanized
                         }
                     }
-                    
-                    // Main content row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxSize()
-                    ) {
-                        // Right side - Lyrics only
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                        ) {
-                            // Lyrics content - centered in landscape
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                contentAlignment = Alignment.Center  // Center lyrics in landscape
-                            ) {
-                                if (useLyricsV2) {
-                                    LyricsV2(
-                                        sliderPositionProvider = { sliderPosition }
-                                    )
-                                } else {
-                                    Lyrics(
-                                        sliderPositionProvider = { sliderPosition }
-                                    )
-                                }
+                }
+                translatedMap = out
+            }
+        }
+    }
+
+    // 2-Step Share -> Select Lyrics state
+    var isSelectingLyrics by remember(mediaMetadata.id) { mutableStateOf(false) }
+    var selectedIndices by remember(mediaMetadata.id) { mutableStateOf<Set<Int>>(emptySet()) }
+
+    BackHandler(enabled = isSelectingLyrics) {
+        isSelectingLyrics = false
+        selectedIndices = emptySet()
+    }
+
+    val listState = rememberLazyListState()
+
+    // Smoothly auto-scroll to active lyric line when not in selection mode
+    LaunchedEffect(activeLineIndex, isSelectingLyrics) {
+        if (!isSelectingLyrics && activeLineIndex >= 0 && activeLineIndex < parsedLines.size) {
+            val targetScroll = (activeLineIndex - 2).coerceAtLeast(0)
+            listState.animateScrollToItem(targetScroll)
+        }
+    }
+
+    val topBg = bgTintColor
+    val bottomBg = lerp(bgTintColor, Color.Black, 0.35f)
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(Brush.verticalGradient(listOf(topBg, bottomBg)))
+            .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Top Bar: changes smoothly between Lyrics mode and Select Lyrics mode
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
+            ) {
+                IconButton(
+                    onClick = {
+                        if (isSelectingLyrics) {
+                            isSelectingLyrics = false
+                            selectedIndices = emptySet()
+                        } else {
+                            onBackClick()
+                        }
+                    }
+                ) {
+                    Icon(
+                        painter = painterResource(R.drawable.expand_more),
+                        contentDescription = "Close",
+                        tint = Color.White,
+                        modifier = Modifier.size(28.dp)
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    if (isSelectingLyrics) {
+                        Text(
+                            text = "Select Lyrics",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1
+                        )
+                        val count = selectedIndices.size
+                        Text(
+                            text = "$count ${if (count == 1) "line" else "lines"} selected",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1
+                        )
+                    } else {
+                        Text(
+                            text = mediaMetadata.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = mediaMetadata.artists.joinToString { it.name }.ifBlank { "Unknown Artist" },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.78f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                if (isSelectingLyrics) {
+                    Spacer(modifier = Modifier.size(48.dp))
+                } else {
+                    IconButton(
+                        onClick = {
+                            menuState.show {
+                                LyricsMenu(
+                                    lyricsProvider = { currentLyrics },
+                                    mediaMetadataProvider = { mediaMetadata },
+                                    onDismiss = menuState::dismiss
+                                )
                             }
                         }
-                        
-                        // Left side - Controls only (from slider to volume)
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxSize()
-                                .padding(horizontal = 48.dp),
-                            verticalArrangement = Arrangement.Center,
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            // Slider
-                            StyledPlaybackSlider(
-                                sliderStyle = sliderStyle,
-                                value = (sliderPosition ?: position).toFloat(),
-                                valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
-                                onValueChange = {
-                                    sliderPosition = it.toLong()
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.more_vert),
+                            contentDescription = "Lyrics menu",
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+
+            // Main Lyrics List
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
+                if (parsedLines.isEmpty()) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp)
+                    ) {
+                        Text(
+                            text = if (currentLyrics?.lyrics == LyricsEntity.LYRICS_NOT_FOUND) {
+                                "No lyrics found for this track."
+                            } else {
+                                "Loading lyrics..."
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White.copy(alpha = 0.75f)
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        itemsIndexed(parsedLines) { index, entry ->
+                            val displayLine = entry.text.ifBlank { "♪" }
+                            val translatedLine = if (translateEnabled) translatedMap[index] else null
+                            val isActiveLine = !isSelectingLyrics && index == activeLineIndex
+                            val isSelected = isSelectingLyrics && (index in selectedIndices)
+                            val isAdjacentToSelected = isSelectingLyrics && !isSelected &&
+                                selectedIndices.any { sel -> kotlin.math.abs(sel - index) == 1 }
+
+                            // Smooth animated transitions for line highlight & slide-up lift
+                            val textColor by animateColorAsState(
+                                targetValue = when {
+                                    isSelected -> lerp(bgTintColor, Color.Black, 0.45f)
+                                    isSelectingLyrics -> Color.White.copy(alpha = 0.94f)
+                                    isActiveLine -> Color.White
+                                    isSynced && activeLineIndex >= 0 && index < activeLineIndex -> Color.White.copy(alpha = 0.62f)
+                                    else -> Color.White.copy(alpha = 0.72f)
                                 },
-                                onValueChangeFinished = {
-                                    sliderPosition?.let {
-                                        player.seekTo(it)
-                                        position = it
-                                    }
-                                    sliderPosition = null
+                                animationSpec = tween(260),
+                                label = "lyricColor"
+                            )
+                            val pillBg by animateColorAsState(
+                                targetValue = when {
+                                    isSelected -> Color.White
+                                    isAdjacentToSelected -> Color.White.copy(alpha = 0.16f)
+                                    else -> Color.Transparent
                                 },
-                                activeColor = textBackgroundColor,
-                                isPlaying = isPlaying,
-                                modifier = Modifier.fillMaxWidth()
+                                animationSpec = tween(200),
+                                label = "lyricPillBg"
+                            )
+                            val lineScale by animateFloatAsState(
+                                targetValue = if (isActiveLine) 1.04f else 1.0f,
+                                animationSpec = tween(280),
+                                label = "lyricScale"
+                            )
+                            val verticalShift by animateDpAsState(
+                                targetValue = if (isActiveLine) (-2).dp else 0.dp,
+                                animationSpec = tween(280),
+                                label = "lyricShift"
                             )
 
-                            // Time display below slider
-                            Row(
+                            Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = makeTimeString(sliderPosition ?: position),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = textBackgroundColor.copy(alpha = 0.7f)
-                                )
-                                Text(
-                                    text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = textBackgroundColor.copy(alpha = 0.7f)
-                                )
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            // Control buttons
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceEvenly,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                // Repeat button
-                                IconButton(
-                                    onClick = { playerConnection.player.toggleRepeatMode() },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(
-                                            when (repeatMode) {
-                                                Player.REPEAT_MODE_OFF, 
-                                                Player.REPEAT_MODE_ALL -> R.drawable.repeat
-                                                Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
-                                                else -> R.drawable.repeat
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(pillBg)
+                                    .clickable {
+                                        if (isSelectingLyrics) {
+                                            selectedIndices = if (index in selectedIndices) {
+                                                selectedIndices - index
+                                            } else {
+                                                selectedIndices + index
                                             }
-                                        ),
-                                        contentDescription = when (repeatMode) {
-                                            Player.REPEAT_MODE_OFF -> "Repeat Off"
-                                            Player.REPEAT_MODE_ALL -> "Repeat All"
-                                            Player.REPEAT_MODE_ONE -> "Repeat One"
-                                            else -> "Repeat"
-                                        },
-                                        tint = if (repeatMode == Player.REPEAT_MODE_OFF) {
-                                            textBackgroundColor.copy(alpha = 0.4f)
-                                        } else {
-                                            textBackgroundColor
-                                        },
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-
-                                // Previous button
-                                IconButton(
-                                    onClick = { player.seekToPrevious() },
-                                    modifier = Modifier.size(40.dp)
+                                        } else if (isSynced && entry.time >= 0L) {
+                                            player.seekTo(entry.time)
+                                            position = entry.time
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Column(
+                                    modifier = Modifier.graphicsLayer {
+                                        scaleX = lineScale
+                                        scaleY = lineScale
+                                        translationY = verticalShift.toPx()
+                                    }
                                 ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.skip_previous),
-                                        contentDescription = null,
-                                        tint = textBackgroundColor,
-                                        modifier = Modifier.size(24.dp)
+                                    Text(
+                                        text = displayLine,
+                                        fontSize = if (isActiveLine) 25.sp else 22.sp,
+                                        lineHeight = if (isActiveLine) 32.sp else 29.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = textColor
                                     )
-                                }
-
-                                // Play/Pause button
-                                IconButton(
-                                    onClick = { player.togglePlayPause() },
-                                    modifier = Modifier.size(56.dp)
-                                ) {
-                                    if (isLoading) {
-                                        FluxMusixLoader(size = 36.dp)
-                                    } else {
-                                        Icon(
-                                            painter = painterResource(
-                                                if (isPlaying) R.drawable.pause else R.drawable.play
-                                            ),
-                                            contentDescription = if (isPlaying) "Pause" else stringResource(R.string.play),
-                                            tint = textBackgroundColor,
-                                            modifier = Modifier.size(36.dp)
+                                    if (!translatedLine.isNullOrBlank()) {
+                                        Spacer(modifier = Modifier.height(3.dp))
+                                        Text(
+                                            text = translatedLine,
+                                            fontSize = 15.sp,
+                                            lineHeight = 20.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = textColor.copy(alpha = 0.78f)
                                         )
                                     }
                                 }
-
-                                // Next button
-                                IconButton(
-                                    onClick = { player.seekToNext() },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.skip_next),
-                                        contentDescription = null,
-                                        tint = textBackgroundColor,
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-
-                                // Shuffle button
-                                IconButton(
-                                    onClick = { playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled },
-                                    modifier = Modifier.size(40.dp)
-                                ) {
-                                    Icon(
-                                        painter = painterResource(R.drawable.shuffle),
-                                        contentDescription = if (shuffleModeEnabled) stringResource(R.string.shuffle) else stringResource(R.string.shuffle),
-                                        tint = if (shuffleModeEnabled) {
-                                            textBackgroundColor
-                                        } else {
-                                            textBackgroundColor.copy(alpha = 0.4f)
-                                        },
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(24.dp))
-
-                            // Volume Control
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 48.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.volume_off),
-                                    contentDescription = stringResource(R.string.minimum_volume),
-                                    modifier = Modifier.size(20.dp),
-                                    tint = textBackgroundColor
-                                )
-
-                                BigSeekBar(
-                                    progressProvider = playerVolume::value,
-                                    onProgressChange = { playerConnection.service.playerVolume.value = it },
-                                    color = textBackgroundColor,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(24.dp)
-                                        .padding(horizontal = 16.dp)
-                                )
-
-                                Icon(
-                                    painter = painterResource(R.drawable.volume_up),
-                                    contentDescription = stringResource(R.string.maximum_volume),
-                                    modifier = Modifier.size(20.dp),
-                                    tint = textBackgroundColor
-                                )
                             }
                         }
                     }
                 }
             }
-            else -> {
-                // Portrait layout - original layout
+
+            // Bottom Footer: Select Lyrics "Continue" Pill OR Spotify-style Translate + Seekbar + Play/Share
+            if (isSelectingLyrics) {
+                val hasSelection = selectedIndices.isNotEmpty()
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 18.dp)
+                ) {
+                    Surface(
+                        onClick = {
+                            if (hasSelection) {
+                                val chosenText = selectedIndices
+                                    .sorted()
+                                    .mapNotNull { idx -> parsedLines.getOrNull(idx)?.text?.takeIf { it.isNotBlank() } }
+                                    .joinToString("\n")
+                                val artistName = mediaMetadata.artists.joinToString { it.name }.ifBlank { "Unknown Artist" }
+                                val sharePayload = "\"$chosenText\"\n— ${mediaMetadata.title} by $artistName"
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, sharePayload)
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Share lyrics"))
+                                isSelectingLyrics = false
+                                selectedIndices = emptySet()
+                            }
+                        },
+                        enabled = hasSelection,
+                        shape = RoundedCornerShape(28.dp),
+                        color = if (hasSelection) Color.White else Color.White.copy(alpha = 0.25f)
+                    ) {
+                        Text(
+                            text = "Continue",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (hasSelection) Color.Black else Color.Black.copy(alpha = 0.55f),
+                            modifier = Modifier.padding(horizontal = 32.dp, vertical = 13.dp)
+                        )
+                    }
+                }
+            } else {
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(WindowInsets.systemBars.asPaddingValues())
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 6.dp, bottom = 14.dp)
                 ) {
-                    // Header with More button and Down arrow on opposite sides
+                    // Pill-shaped Translate toggle above playback bar
+                    Surface(
+                        onClick = { translateEnabled = !translateEnabled },
+                        shape = RoundedCornerShape(20.dp),
+                        color = if (translateEnabled) Color.White else Color.Black.copy(alpha = 0.28f),
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.translate),
+                                contentDescription = "Translate",
+                                tint = if (translateEnabled) Color.Black else Color.White,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Translate",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (translateEnabled) Color.Black else Color.White
+                            )
+                        }
+                    }
+
+                    // Compact Seekbar with elapsed left & total right
+                    val displayPos = (sliderPosition ?: position).coerceAtLeast(0L)
+                    val safeDuration = duration.coerceAtLeast(1L)
+                    MinimalPillSeekBar(
+                        progress = (displayPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f),
+                        onScrub = { frac -> sliderPosition = (frac * safeDuration).toLong() },
+                        onScrubFinished = {
+                            sliderPosition?.let { pos ->
+                                player.seekTo(pos)
+                                position = pos
+                            }
+                            sliderPosition = null
+                        },
+                        activeColor = Color.White.copy(alpha = 0.92f),
+                        inactiveColor = Color.White.copy(alpha = 0.25f),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(horizontal = 2.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        // Down arrow button (left)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(
-                                        bounded = true,
-                                        radius = 16.dp
-                                    )
-                                ) { onBackClick() },
-                            contentAlignment = Alignment.Center
+                        Text(
+                            text = makeTimeString(displayPos),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                        Text(
+                            text = makeTimeString(duration.coerceAtLeast(0L)),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color.White.copy(alpha = 0.72f)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Bottom Transport: Centered White Circle Play/Pause + Share Icon on Right
+                    Box(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Surface(
+                            onClick = {
+                                if (isPlaying) player.pause() else player.play()
+                            },
+                            shape = CircleShape,
+                            color = Color.White,
+                            modifier = Modifier.size(58.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    painter = painterResource(if (isPlaying) R.drawable.pause else R.drawable.play),
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+
+                        IconButton(
+                            onClick = {
+                                if (parsedLines.isNotEmpty()) {
+                                    isSelectingLyrics = true
+                                    selectedIndices = emptySet()
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.CenterEnd)
                         ) {
                             Icon(
-                                painter = painterResource(R.drawable.expand_more),
-                                contentDescription = stringResource(R.string.close),
-                                tint = textBackgroundColor,
+                                painter = painterResource(R.drawable.share),
+                                contentDescription = "Share lyrics",
+                                tint = Color.White,
                                 modifier = Modifier.size(24.dp)
                             )
                         }
-                        
-                        // Centered content
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.now_playing),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = textBackgroundColor
-                            )
-                            Text(
-                                text = mediaMetadata.title,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = textBackgroundColor.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        
-                        // More button (right)
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clickable(
-                                    interactionSource = remember { MutableInteractionSource() },
-                                    indication = ripple(
-                                        bounded = true,
-                                        radius = 16.dp
-                                    )
-                                ) {
-                                    menuState.show {
-                                        LyricsMenu(
-                                            lyricsProvider = { currentLyrics },
-                                            mediaMetadataProvider = { mediaMetadata },
-                                            onDismiss = menuState::dismiss
-                                        )
-                                    }
-                                },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.more_horiz),
-                                contentDescription = stringResource(R.string.more_options),
-                                tint = textBackgroundColor,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                    }
-
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        if (useLyricsV2) {
-                            LyricsV2(
-                                sliderPositionProvider = { sliderPosition }
-                            )
-                        } else {
-                            Lyrics(
-                                sliderPositionProvider = { sliderPosition }
-                            )
-                        }
-                    }
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 48.dp, vertical = 16.dp)
-                    ) {
-                        StyledPlaybackSlider(
-                            sliderStyle = sliderStyle,
-                            value = (sliderPosition ?: position).toFloat(),
-                            valueRange = 0f..(if (duration == C.TIME_UNSET) 0f else duration.toFloat()),
-                            onValueChange = {
-                                sliderPosition = it.toLong()
-                            },
-                            onValueChangeFinished = {
-                                sliderPosition?.let {
-                                    player.seekTo(it)
-                                    position = it
-                                }
-                                sliderPosition = null
-                            },
-                            activeColor = textBackgroundColor,
-                            isPlaying = isPlaying,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-
-                        // Time display below slider
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = makeTimeString(sliderPosition ?: position),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = textBackgroundColor.copy(alpha = 0.7f)
-                            )
-                            Text(
-                                text = if (duration != C.TIME_UNSET) makeTimeString(duration) else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = textBackgroundColor.copy(alpha = 0.7f)
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(24.dp))
-
-                        // Optimized control buttons for better fit
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 8.dp), // Reduced padding
-                            horizontalArrangement = Arrangement.SpaceEvenly, // Even distribution
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Repeat button with clear state indication
-                            IconButton(
-                                onClick = { playerConnection.player.toggleRepeatMode() },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(
-                                        when (repeatMode) {
-                                            Player.REPEAT_MODE_OFF, 
-                                            Player.REPEAT_MODE_ALL -> R.drawable.repeat
-                                            Player.REPEAT_MODE_ONE -> R.drawable.repeat_one
-                                            else -> R.drawable.repeat
-                                        }
-                                    ),
-                                    contentDescription = when (repeatMode) {
-                                        Player.REPEAT_MODE_OFF -> "Repeat Off"
-                                        Player.REPEAT_MODE_ALL -> "Repeat All"
-                                        Player.REPEAT_MODE_ONE -> "Repeat One"
-                                        else -> "Repeat"
-                                    },
-                                    tint = if (repeatMode == Player.REPEAT_MODE_OFF) {
-                                        // Inactive state - low opacity
-                                        textBackgroundColor.copy(alpha = 0.4f)
-                                    } else {
-                                        // Active state - full brightness
-                                        textBackgroundColor
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-
-                            // Previous button
-                            IconButton(
-                                onClick = { player.seekToPrevious() },
-                                modifier = Modifier.size(40.dp) // Slightly smaller
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.skip_previous),
-                                    contentDescription = null,
-                                    tint = textBackgroundColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-
-                            // Play/Pause button (largest)
-                            IconButton(
-                                onClick = { player.togglePlayPause() },
-                                modifier = Modifier.size(56.dp) // Slightly smaller but still prominent
-                            ) {
-                                if (isLoading) {
-                                    FluxMusixLoader(size = 36.dp)
-                                } else {
-                                    Icon(
-                                        painter = painterResource(
-                                            if (isPlaying) R.drawable.pause else R.drawable.play
-                                        ),
-                                        contentDescription = if (isPlaying) "Pause" else stringResource(R.string.play),
-                                        tint = textBackgroundColor,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                }
-                            }
-
-                            // Next button
-                            IconButton(
-                                onClick = { player.seekToNext() },
-                                modifier = Modifier.size(40.dp) // Slightly smaller
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.skip_next),
-                                    contentDescription = null,
-                                    tint = textBackgroundColor,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-
-                            // Shuffle button with clear state indication
-                            IconButton(
-                                onClick = { playerConnection.player.shuffleModeEnabled = !shuffleModeEnabled },
-                                modifier = Modifier.size(40.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.shuffle),
-                                    contentDescription = if (shuffleModeEnabled) stringResource(R.string.shuffle) else stringResource(R.string.shuffle),
-                                    tint = if (shuffleModeEnabled) {
-                                        // Active state - full brightness
-                                        textBackgroundColor
-                                    } else {
-                                        // Inactive state - low opacity
-                                        textBackgroundColor.copy(alpha = 0.4f)
-                                    },
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(24.dp)) // Proper spacing
-
-                        // Volume Control
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 48.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.volume_off),
-                                contentDescription = stringResource(R.string.minimum_volume),
-                                modifier = Modifier.size(20.dp),
-                                tint = textBackgroundColor
-                            )
-
-                            BigSeekBar(
-                                progressProvider = playerVolume::value,
-                                onProgressChange = { playerConnection.service.playerVolume.value = it },
-                                color = textBackgroundColor,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(20.dp)
-                                    .padding(horizontal = 16.dp)
-                            )
-
-                            Icon(
-                                painter = painterResource(R.drawable.volume_up),
-                                contentDescription = stringResource(R.string.maximum_volume),
-                                modifier = Modifier.size(20.dp),
-                                tint = textBackgroundColor
-                            )
-                        }
-
-                        Spacer(modifier = Modifier.height(8.dp))
                     }
                 }
             }

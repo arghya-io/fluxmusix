@@ -15,6 +15,8 @@ import androidx.datastore.preferences.core.edit
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
+import okhttp3.OkHttpClient
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.request.CachePolicy
@@ -289,7 +291,19 @@ class App : Application(), SingletonImageLoader.Factory {
             applicationScope.launch(Dispatchers.IO) { trimImageDiskCache(diskCache) }
         }
 
+        val offlineAwareClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (NetworkConnectivityObserver.isOfflineMode) {
+                    throw java.io.IOException("FluxMusix is in Offline Mode")
+                }
+                chain.proceed(chain.request())
+            }
+            .build()
+
         return ImageLoader.Builder(this)
+            .components {
+                add(OkHttpNetworkFetcherFactory(callFactory = { offlineAwareClient }))
+            }
             .crossfade(true)
             .allowHardware(Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
             .diskCache(diskCache)

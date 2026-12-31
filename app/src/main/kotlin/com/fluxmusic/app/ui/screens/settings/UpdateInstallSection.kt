@@ -1,16 +1,21 @@
 package com.fluxmusic.app.ui.screens.settings
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.datastore.preferences.core.edit
 import com.fluxmusic.app.utils.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.roundToInt
 
 @Composable
 fun UpdateInstallSection(latestVersion: String?) {
@@ -26,7 +31,7 @@ fun UpdateInstallSection(latestVersion: String?) {
             .onFailure { message = it.message }
     }
 
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Install method", style = MaterialTheme.typography.titleMedium)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             InstallMethod.values().forEach {
@@ -37,12 +42,46 @@ fun UpdateInstallSection(latestVersion: String?) {
                 )
             }
         }
-        progress?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth()) }
+
+        progress?.let { pct ->
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Downloading update...",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "${(pct * 100f).roundToInt().coerceIn(0, 100)}%",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { pct.coerceIn(0f, 1f) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
+            }
+        }
+
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
         if (latestVersion != null && compareVersions(latestVersion, com.fluxmusic.app.BuildConfig.VERSION_NAME) > 0) {
             Button(
                 enabled = progress == null,
                 modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
                 onClick = {
                     val ready = apk
                     if (ready != null && ready.exists()) {
@@ -62,7 +101,16 @@ fun UpdateInstallSection(latestVersion: String?) {
                         progress = null
                     }
                 },
-            ) { Text(if (apk == null) "Download and install" else "Install") }
+            ) {
+                Text(
+                    text = when {
+                        progress != null -> "Downloading..."
+                        apk == null -> "Download and Install"
+                        else -> "Install Update"
+                    },
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             TextButton(onClick = {
                 scope.launch {
                     context.dataStore.edit {

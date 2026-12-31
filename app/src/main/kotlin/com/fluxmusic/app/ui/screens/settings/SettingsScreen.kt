@@ -270,10 +270,12 @@ fun SettingsScreen(
 
     val shouldShowPermissionHint = !isStorageGranted || !isNotificationGranted
     val (offlineMode, onOfflineModeChange) = rememberPreference(OfflineModeKey, false)
-    var hasUpdate by remember { mutableStateOf(false) }
+    val globalHasUpdate = com.fluxmusic.app.LocalHasUpdate.current
+    var localHasUpdate by remember { mutableStateOf(false) }
+    val hasUpdate = globalHasUpdate || localHasUpdate
     LaunchedEffect(Unit) {
         Updater.getLatestVersionName().onSuccess { latestVersion ->
-            hasUpdate = compareVersions(latestVersion, BuildConfig.VERSION_NAME) > 0
+            localHasUpdate = compareVersions(latestVersion, BuildConfig.VERSION_NAME) > 0
         }
     }
 

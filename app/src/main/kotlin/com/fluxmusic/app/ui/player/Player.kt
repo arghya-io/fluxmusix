@@ -5,6 +5,13 @@
 
 package com.fluxmusic.app.ui.player
 import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.lazy.LazyColumn
@@ -419,6 +426,20 @@ fun BottomSheetPlayer(
     var sleepMinutes by remember { mutableIntStateOf(30) }
     var sleepSeconds by remember { mutableIntStateOf(0) }
 
+    // Live countdown sync into the HH:MM:SS wheel while Sleep Timer is active
+    LaunchedEffect(showSleepTimerDialog, sleepTimerEnabled) {
+        if (showSleepTimerDialog && sleepTimerEnabled) {
+            while (isActive && playerConnection.service.sleepTimer.isActive) {
+                val remSec = ((playerConnection.service.sleepTimer.triggerTime - System.currentTimeMillis()) / 1000L)
+                    .coerceAtLeast(0L)
+                sleepHours = ((remSec / 3600L) % 24L).toInt()
+                sleepMinutes = ((remSec % 3600L) / 60L).toInt()
+                sleepSeconds = (remSec % 60L).toInt()
+                delay(500L)
+            }
+        }
+    }
+
     if (showSleepTimerDialog) {
         AlertDialog(
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -434,7 +455,7 @@ fun BottomSheetPlayer(
             },
             title = {
                 Text(
-                    text = stringResource(R.string.sleep_timer),
+                    text = if (sleepTimerEnabled) "Sleep timer active" else stringResource(R.string.sleep_timer),
                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                 )
             },
@@ -450,7 +471,7 @@ fun BottomSheetPlayer(
                         }
                     },
                 ) {
-                    Text(stringResource(android.R.string.ok))
+                    Text(if (sleepTimerEnabled) "Update" else stringResource(android.R.string.ok))
                 }
             },
             dismissButton = {
@@ -461,14 +482,72 @@ fun BottomSheetPlayer(
                 }
             },
             text = {
-                SleepTimerWheelPicker(
-                    hours = sleepHours,
-                    minutes = sleepMinutes,
-                    seconds = sleepSeconds,
-                    onHoursChange = { sleepHours = it },
-                    onMinutesChange = { sleepMinutes = it },
-                    onSecondsChange = { sleepSeconds = it },
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    SleepTimerWheelPicker(
+                        hours = sleepHours,
+                        minutes = sleepMinutes,
+                        seconds = sleepSeconds,
+                        onHoursChange = { h ->
+                            sleepHours = h
+                            if (sleepTimerEnabled) {
+                                val ms = ((h * 3600L) + (sleepMinutes * 60L) + sleepSeconds) * 1000L
+                                if (ms > 0L) playerConnection.service.sleepTimer.startDuration(ms)
+                            }
+                        },
+                        onMinutesChange = { m ->
+                            sleepMinutes = m
+                            if (sleepTimerEnabled) {
+                                val ms = ((sleepHours * 3600L) + (m * 60L) + sleepSeconds) * 1000L
+                                if (ms > 0L) playerConnection.service.sleepTimer.startDuration(ms)
+                            }
+                        },
+                        onSecondsChange = { s ->
+                            sleepSeconds = s
+                            if (sleepTimerEnabled) {
+                                val ms = ((sleepHours * 3600L) + (sleepMinutes * 60L) + s) * 1000L
+                                if (ms > 0L) playerConnection.service.sleepTimer.startDuration(ms)
+                            }
+                        },
+                    )
+
+                    if (sleepTimerEnabled) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            FilledTonalButton(
+                                onClick = {
+                                    playerConnection.service.sleepTimer.addDuration(5 * 60 * 1000L)
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "+5 min",
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    playerConnection.service.sleepTimer.clear()
+                                    showSleepTimerDialog = false
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Text(
+                                    text = "Stop timer",
+                                    color = Color(0xFFFF5E57),
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
             },
         )
     }
@@ -1314,7 +1393,7 @@ private fun SpotifyPlayerContent(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(onClick = onCollapse) {
@@ -1368,7 +1447,7 @@ private fun SpotifyPlayerContent(
                     .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Bottom)),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(4.dp))
 
                 // Album Artwork with swipe left/right to skip
                 var dragAccum by remember { mutableFloatStateOf(0f) }
@@ -1408,21 +1487,31 @@ private fun SpotifyPlayerContent(
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Live current synced lyric line (Spotify-style, shown automatically without tapping)
-                val liveLineText = parsedLyricsEntries.getOrNull(activeLyricIndex)?.text
-                if (!liveLineText.isNullOrBlank()) {
-                    Text(
-                        text = liveLineText,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = textColor.copy(alpha = 0.94f),
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                // Live current synced lyric line with smooth vertical slide-up transition
+                val liveLineText = parsedLyricsEntries.getOrNull(activeLyricIndex)?.text.orEmpty()
+                if (liveLineText.isNotBlank()) {
+                    AnimatedContent(
+                        targetState = liveLineText,
+                        transitionSpec = {
+                            (slideInVertically(animationSpec = tween(280)) { it / 2 } + fadeIn(tween(260))) togetherWith
+                                (slideOutVertically(animationSpec = tween(220)) { -it / 2 } + fadeOut(tween(200)))
+                        },
+                        label = "liveLyricSlideUp",
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { onOpenLyrics() }
                             .padding(bottom = 14.dp)
-                    )
+                    ) { line ->
+                        Text(
+                            text = line,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = textColor.copy(alpha = 0.94f),
+                            maxLines = 2,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 } else {
                     Spacer(modifier = Modifier.height(8.dp))
                 }
@@ -1487,20 +1576,18 @@ private fun SpotifyPlayerContent(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
-                // Clean Spotify Straight Seekbar
+                // Minimal Thumb-Free Pill Seekbar
                 val displayPos = (sliderPosition ?: positionMs).coerceAtLeast(0L)
                 val safeDuration = durationMs.coerceAtLeast(1L)
-                Slider(
-                    value = displayPos.toFloat().coerceIn(0f, safeDuration.toFloat()),
-                    valueRange = 0f..safeDuration.toFloat(),
-                    onValueChange = { onSliderPositionChange(it.toLong()) },
-                    onValueChangeFinished = onSliderPositionChangeFinished,
-                    colors = SliderDefaults.colors(
-                        thumbColor = textColor,
-                        activeTrackColor = textColor,
-                        inactiveTrackColor = textColor.copy(alpha = 0.24f),
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                MinimalPillSeekBar(
+                    progress = (displayPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f),
+                    onScrub = { frac -> onSliderPositionChange((frac * safeDuration).toLong()) },
+                    onScrubFinished = onSliderPositionChangeFinished,
+                    activeColor = textColor.copy(alpha = 0.90f),
+                    inactiveColor = textColor.copy(alpha = 0.22f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 8.dp)
                 )
 
                 Row(
@@ -1641,9 +1728,9 @@ private fun SpotifyPlayerContent(
                 ) {
                     IconButton(onClick = { showConnectSheet = true }) {
                         Icon(
-                            painter = painterResource(R.drawable.volume_up),
-                            contentDescription = "Audio output & volume",
-                            tint = textColor.copy(alpha = 0.85f),
+                            painter = painterResource(R.drawable.connect_devices),
+                            contentDescription = "Connect to a device",
+                            tint = textColor.copy(alpha = 0.88f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -2291,8 +2378,21 @@ private fun SleepTimerWheelColumn(
         }
     }
 
-    LaunchedEffect(centeredIndex) {
-        values.getOrNull(centeredIndex)?.let { onValueSelected(it) }
+    LaunchedEffect(selectedValue, listState.isScrollInProgress) {
+        if (!listState.isScrollInProgress) {
+            val targetIdx = values.indexOf(selectedValue).coerceAtLeast(0)
+            if (targetIdx != centeredIndex) {
+                listState.animateScrollToItem(targetIdx)
+            }
+        }
+    }
+
+    LaunchedEffect(centeredIndex, listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            values.getOrNull(centeredIndex)?.let { v ->
+                if (v != selectedValue) onValueSelected(v)
+            }
+        }
     }
 
     LazyColumn(
@@ -2330,6 +2430,61 @@ private fun SleepTimerWheelColumn(
                     color = Color.White.copy(alpha = alpha)
                 )
             }
+        }
+    }
+}
+
+
+@Composable
+internal fun MinimalPillSeekBar(
+    progress: Float,
+    onScrub: (Float) -> Unit,
+    onScrubFinished: () -> Unit,
+    activeColor: Color = Color.White.copy(alpha = 0.88f),
+    inactiveColor: Color = Color.White.copy(alpha = 0.22f),
+    modifier: Modifier = Modifier,
+) {
+    var widthPx by remember { mutableIntStateOf(1) }
+    val clamped = progress.coerceIn(0f, 1f)
+
+    Box(
+        contentAlignment = Alignment.CenterStart,
+        modifier = modifier
+            .height(24.dp)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val frac = (offset.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                    onScrub(frac)
+                    onScrubFinished()
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = { onScrubFinished() },
+                    onDragCancel = { onScrubFinished() },
+                    onHorizontalDrag = { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / widthPx.toFloat()).coerceIn(0f, 1f)
+                        onScrub(frac)
+                    }
+                )
+            }
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(inactiveColor)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(clamped)
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(activeColor)
+            )
         }
     }
 }
