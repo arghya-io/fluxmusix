@@ -77,23 +77,36 @@ class ExoDownloadService : DownloadService(
         val title: String
         val contentText: String
         val subText: String?
+        val progressPercent: Int
+        val progressIndeterminate: Boolean
 
         if (isPlaylistMode) {
             val playlistName = DownloadSessionController.activePlaylistName.orEmpty().ifBlank { "Playlist" }
             val completed = DownloadSessionController.getPlaylistCompletedCount(downloadManager)
             val total = DownloadSessionController.activePlaylistTotalCount.coerceAtLeast(completed + downloads.size)
+            val overallPercent = if (total > 0) {
+                (((completed * 100f) + activePercent) / total).toInt().coerceIn(0, 100)
+            } else {
+                activePercent
+            }
             title = "Downloading $playlistName"
             contentText = "$completed/$total songs downloaded • $activeSongTitle ($activePercent%)"
-            subText = "$activePercent%"
+            subText = "$overallPercent%"
+            progressPercent = overallPercent
+            progressIndeterminate = false
         } else if (downloads.size <= 1) {
             title = "Downloading $activeSongTitle"
             contentText = if (isIndeterminate) "Starting..." else "$activePercent%"
             subText = null
+            progressPercent = activePercent
+            progressIndeterminate = isIndeterminate
         } else {
             val queuedCount = (downloads.size - 1).coerceAtLeast(1)
             title = "Downloading $activeSongTitle"
             contentText = "${if (isIndeterminate) "0%" else "$activePercent%"} • $queuedCount song download queued"
             subText = "$queuedCount queued"
+            progressPercent = activePercent
+            progressIndeterminate = isIndeterminate
         }
 
         val pausePendingIntent = PendingIntent.getService(
@@ -127,7 +140,7 @@ class ExoDownloadService : DownloadService(
             .setContentTitle(title)
             .setContentText(contentText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
-            .setProgress(100, activePercent, isIndeterminate)
+            .setProgress(100, progressPercent, progressIndeterminate)
             .setOnlyAlertOnce(true)
             .setOngoing(true)
             .setContentIntent(openAppPendingIntent)

@@ -21,7 +21,6 @@ import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.datasource.cache.Cache
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR
-import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
@@ -55,7 +54,9 @@ import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Semaphore
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 
 @Singleton
 class DownloadUtil
@@ -73,8 +74,13 @@ constructor(
     private val songUrlCache = ConcurrentHashMap<String, Pair<String, Long>>()
     private val metadataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Parallelism & Adaptive Throttling Fields
+    // Parallelism, Chunk Prefetch & Staggered URL Resolution Fields
     private val downloadExecutor = Executors.newFixedThreadPool(DEFAULT_MAX_PARALLEL_DOWNLOADS)
+    private val chunkExecutor = Executors.newFixedThreadPool(12)
+    private val resolveSemaphore = Semaphore(2)
+    private val lastResolveAtMs = AtomicLong(0L)
+    private val failedRetryCounts = ConcurrentHashMap<String, Int>()
+    private val retryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var currentMaxParallelDownloads = DEFAULT_MAX_PARALLEL_DOWNLOADS
     @Volatile private var cooldownUntilMs = 0L
     private val consecutiveThrottleSignals = AtomicInteger(0)
@@ -85,13 +91,13 @@ constructor(
 
     private val mediaOkHttpClient: OkHttpClient by lazy {
         val dispatcher = Dispatcher().apply {
-            maxRequests = 32
-            maxRequestsPerHost = 12
+            maxRequests = 48
+            maxRequestsPerHost = 16
         }
         OkHttpClient
             .Builder()
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
@@ -138,7 +144,7 @@ constructor(
                         .Factory()
                         .setCache(playerCache)
                         .setUpstreamDataSourceFactory(
-                            OkHttpDataSource.Factory(mediaOkHttpClient),
+                            ChunkedRangeDataSource.Factory(mediaOkHttpClient, chunkExecutor),
                         )
                         .setCacheWriteDataSinkFactory(null)
                         .setFlags(FLAG_IGNORE_CACHE_ON_ERROR),
@@ -157,18 +163,27 @@ constructor(
             }
 
             val playbackData = runBlocking(Dispatchers.IO) {
-                val remainingMs = cooldownUntilMs - System.currentTimeMillis()
-                if (remainingMs > 0) delay(remainingMs)
+                resolveSemaphore.acquire()
+                try {
+                    val now = System.currentTimeMillis()
+                    val cooldownWait = cooldownUntilMs - now
+                    val staggerWait = (lastResolveAtMs.get() + RESOLVE_STAGGER_MS) - now
+                    val waitMs = maxOf(cooldownWait, staggerWait)
+                    if (waitMs > 0L) delay(waitMs)
+                    lastResolveAtMs.set(System.currentTimeMillis())
 
-                val networkMeteredPref = context.dataStore.get(NetworkMeteredKey, true)
-                YTPlayerUtils.playerResponseForPlayback(
-                    mediaId,
-                    audioQuality = audioQuality,
-                    preferredStreamClient = preferredStreamClient,
-                    connectivityManager = connectivityManager,
-                    networkMetered = networkMeteredPref,
-                    avoidCodecs = avoidStreamCodecs,
-                )
+                    val networkMeteredPref = context.dataStore.get(NetworkMeteredKey, true)
+                    YTPlayerUtils.playerResponseForPlayback(
+                        mediaId,
+                        audioQuality = audioQuality,
+                        preferredStreamClient = preferredStreamClient,
+                        connectivityManager = connectivityManager,
+                        networkMetered = networkMeteredPref,
+                        avoidCodecs = avoidStreamCodecs,
+                    )
+                } finally {
+                    resolveSemaphore.release()
+                }
             }.getOrThrow()
 
             val format = playbackData.format
@@ -269,8 +284,25 @@ constructor(
                     ) {
                         if (download.state == Download.STATE_FAILED) {
                             registerThrottleSignal(finalException)
+                            val songId = download.request.id
+                            songUrlCache.remove(songId)
+                            val attempts = failedRetryCounts.merge(songId, 1) { old, inc -> old + inc } ?: 1
+                            if (attempts <= MAX_AUTO_RETRIES && !NetworkConnectivityObserver.isOfflineMode && !DownloadSessionController.isPaused.value) {
+                                val retryRequest = download.request
+                                retryScope.launch {
+                                    delay(1_500L * attempts)
+                                    if (failedRetryCounts.containsKey(songId) && !NetworkConnectivityObserver.isOfflineMode && !DownloadSessionController.isPaused.value) {
+                                        withContext(Dispatchers.Main) {
+                                            downloadManager.addDownload(retryRequest)
+                                        }
+                                    }
+                                }
+                            }
                         } else if (download.state == Download.STATE_COMPLETED) {
+                            failedRetryCounts.remove(download.request.id)
                             clearThrottleSignal()
+                        } else if (download.state == Download.STATE_REMOVING) {
+                            failedRetryCounts.remove(download.request.id)
                         }
 
                         downloads.update { map ->
@@ -380,9 +412,11 @@ constructor(
     }
 
     companion object {
-        private const val DEFAULT_MAX_PARALLEL_DOWNLOADS = 5
+        private const val DEFAULT_MAX_PARALLEL_DOWNLOADS = 4
         private const val MIN_PARALLEL_DOWNLOADS = 2
         private const val SHORT_COOLDOWN_MS = 1_000L
         private const val LONG_COOLDOWN_MS = 3_000L
+        private const val RESOLVE_STAGGER_MS = 200L
+        private const val MAX_AUTO_RETRIES = 2
     }
 }

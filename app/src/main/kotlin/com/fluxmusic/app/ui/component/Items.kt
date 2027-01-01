@@ -1661,6 +1661,14 @@ private object Icon {
                 size = 16.dp,
                 modifier = Modifier.padding(end = 2.dp)
             )
+            Download.STATE_FAILED -> Icon(
+                painter = painterResource(R.drawable.error),
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier
+                    .size(18.dp)
+                    .padding(end = 2.dp)
+            )
             else -> { /* no icon */ }
         }
     }
