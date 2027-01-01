@@ -17,6 +17,8 @@ import com.fluxmusic.app.constants.HideExplicitKey
 import com.fluxmusic.app.constants.HideVideoKey
 import com.fluxmusic.app.constants.SongSortType
 import com.fluxmusic.app.db.MusicDatabase
+import com.fluxmusic.app.db.entities.Playlist
+import kotlinx.coroutines.flow.combine
 import com.fluxmusic.app.innertube.YouTube
 import kotlinx.coroutines.flow.first
 import com.fluxmusic.app.extensions.filterExplicit
@@ -98,6 +100,44 @@ constructor(
             AutoPlaylistSongSortType.NAME -> SongSortType.NAME
             AutoPlaylistSongSortType.ARTIST -> SongSortType.ARTIST
             AutoPlaylistSongSortType.PLAY_TIME -> SongSortType.PLAY_TIME
+        }
+
+    val downloadedPlaylists =
+        if (playlist == "downloaded") {
+            combine(
+                database.playlistsByCreateDateAsc(),
+                downloadUtil.downloads
+            ) { playlists, downloads ->
+                playlists.filter { pl ->
+                    if (pl.songCount <= 0) return@filter false
+                    val plSongs = database.playlistSongs(pl.id).first()
+                    plSongs.isNotEmpty() && plSongs.all { ps ->
+                        downloads[ps.song.id]?.state == Download.STATE_COMPLETED
+                    }
+                }
+            }
+                .flowOn(Dispatchers.IO)
+                .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+        } else {
+            MutableStateFlow<List<Playlist>>(emptyList())
+        }
+
+    val downloadedFullPlaylistSongIds =
+        if (playlist == "downloaded") {
+            downloadedPlaylists
+                .map { playlists ->
+                    val ids = mutableSetOf<String>()
+                    playlists.forEach { pl ->
+                        database.playlistSongs(pl.id).first().forEach { ps ->
+                            ids.add(ps.song.id)
+                        }
+                    }
+                    ids.toSet()
+                }
+                .flowOn(Dispatchers.IO)
+                .stateIn(viewModelScope, SharingStarted.Lazily, emptySet())
+        } else {
+            MutableStateFlow<Set<String>>(emptySet())
         }
 
     @OptIn(ExperimentalCoroutinesApi::class)

@@ -505,6 +505,10 @@ fun PlaylistMenu(
                                 )
                             },
                             modifier = Modifier.clickable {
+                                com.fluxmusic.app.playback.DownloadSessionController.registerPlaylistDownload(
+                                    playlist.playlist.name,
+                                    songs.map { it.id }
+                                )
                                 songs.forEach { song ->
                                     val downloadRequest =
                                         DownloadRequest

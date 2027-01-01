@@ -84,6 +84,16 @@ import com.fluxmusic.app.ui.menu.LyricsMenu
 import com.fluxmusic.app.utils.makeTimeString
 import android.widget.Toast
 import androidx.compose.material3.AlertDialog
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BasicAlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.em
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.TextButton
@@ -668,84 +678,235 @@ fun LyricsScreen(
     }
 
     if (showImageShareDialog && shareLyricsText.isNotBlank()) {
-        AlertDialog(
-            onDismissRequest = { if (!isExportingImage) showImageShareDialog = false },
-            containerColor = Color(0xFF141416),
-            title = {
-                Text(
-                    text = "Share Lyrics Card",
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold
-                )
-            },
-            text = {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        var selectedGlassStyle by remember(mediaMetadata.id) { mutableStateOf(LyricsGlassStyle.FrostedDark) }
+        var paletteGlassStyle by remember(mediaMetadata.id) { mutableStateOf<LyricsGlassStyle?>(null) }
+
+        LaunchedEffect(mediaMetadata.thumbnailUrl) {
+            val coverUrl = mediaMetadata.thumbnailUrl ?: return@LaunchedEffect
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val req = ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .allowHardware(false)
+                        .build()
+                    val bmp = context.imageLoader.execute(req).image?.toBitmap()
+                    if (bmp != null) {
+                        val palette = Palette.from(bmp).generate()
+                        paletteGlassStyle = LyricsGlassStyle.fromPalette(palette)
+                    }
+                }
+            }
+        }
+
+        val availableStyles = remember(paletteGlassStyle) {
+            val base = LyricsGlassStyle.allPresets.toMutableList()
+            paletteGlassStyle?.let { base.add(0, it) }
+            base
+        }
+
+        BasicAlertDialog(
+            onDismissRequest = { if (!isExportingImage) showImageShareDialog = false }
+        ) {
+            Card(
+                shape = RoundedCornerShape(28.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp)
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 24.dp)
+                ) {
+                    Text(
+                        text = stringResource(id = R.string.customize_colors),
+                        style = MaterialTheme.typography.titleLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = (-0.02).em
+                        ),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(modifier = Modifier.height(16.dp))
+
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(320.dp)
+                            .height(340.dp)
                             .clip(RoundedCornerShape(20.dp))
                     ) {
                         LyricsImageCard(
                             lyricText = shareLyricsText,
                             mediaMetadata = mediaMetadata,
-                            glassStyle = LyricsGlassStyle.FrostedDark,
+                            glassStyle = selectedGlassStyle,
                         )
                     }
-                    if (isExportingImage) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
-                    }
-                }
-            },
-            confirmButton = {
-                Button(
-                    enabled = !isExportingImage,
-                    onClick = {
-                        isExportingImage = true
-                        coroutineScope.launch {
-                            try {
-                                val image = ComposeToImage.createLyricsImage(
-                                    context = context,
-                                    coverArtUrl = mediaMetadata.thumbnailUrl,
-                                    songTitle = mediaMetadata.title,
-                                    artistName = mediaMetadata.artists.joinToString { it.name },
-                                    lyrics = shareLyricsText,
-                                    width = 1080,
-                                    height = 1080,
-                                    glassStyle = LyricsGlassStyle.FrostedDark,
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    Text(
+                        text = selectedGlassStyle.name,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp)
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                    ) {
+                        availableStyles.forEach { style ->
+                            val isSelected = selectedGlassStyle == style
+                            Box(
+                                modifier = Modifier
+                                    .size(width = 72.dp, height = 72.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                2.5.dp,
+                                                MaterialTheme.colorScheme.primary,
+                                                RoundedCornerShape(16.dp)
+                                            )
+                                        } else {
+                                            Modifier.border(
+                                                1.dp,
+                                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+                                                RoundedCornerShape(16.dp)
+                                            )
+                                        }
+                                    )
+                                    .clickable { selectedGlassStyle = style },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.verticalGradient(
+                                                colors = listOf(
+                                                    style.surfaceTint.copy(alpha = 0.6f),
+                                                    style.overlayColor.copy(alpha = 0.4f),
+                                                )
+                                            ),
+                                            shape = RoundedCornerShape(16.dp)
+                                        )
                                 )
-                                val uri = ComposeToImage.saveBitmapAsFile(
-                                    context,
-                                    image,
-                                    "lyrics_${System.currentTimeMillis()}"
-                                )
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "image/png"
-                                    putExtra(Intent.EXTRA_STREAM, uri)
-                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+                                Box(
+                                    modifier = Modifier
+                                        .padding(6.dp)
+                                        .fillMaxSize()
+                                        .background(
+                                            style.surfaceTint.copy(alpha = style.surfaceAlpha),
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .border(
+                                            0.5.dp,
+                                            Color.White.copy(alpha = 0.15f),
+                                            RoundedCornerShape(10.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Aa",
+                                        color = style.textColor,
+                                        fontSize = 16.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
                                 }
-                                context.startActivity(Intent.createChooser(shareIntent, "Share Lyrics"))
-                                showImageShareDialog = false
-                            } catch (e: Exception) {
-                                Toast.makeText(context, "Failed to create image: ${e.message}", Toast.LENGTH_SHORT).show()
-                            } finally {
-                                isExportingImage = false
                             }
                         }
                     }
-                ) {
-                    Text(if (isExportingImage) "Creating..." else "Share Image")
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !isExportingImage,
-                    onClick = { showImageShareDialog = false }
-                ) {
-                    Text("Cancel")
+
+                    Spacer(modifier = Modifier.height(20.dp))
+
+                    if (isExportingImage) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(32.dp)
+                                .padding(bottom = 12.dp)
+                        )
+                    }
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        TextButton(
+                            enabled = !isExportingImage,
+                            onClick = { showImageShareDialog = false },
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(50.dp)
+                        ) {
+                            Text(
+                                text = stringResource(android.R.string.cancel),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        Button(
+                            enabled = !isExportingImage,
+                            onClick = {
+                                isExportingImage = true
+                                coroutineScope.launch {
+                                    try {
+                                        val image = ComposeToImage.createLyricsImage(
+                                            context = context,
+                                            coverArtUrl = mediaMetadata.thumbnailUrl,
+                                            songTitle = mediaMetadata.title,
+                                            artistName = mediaMetadata.artists.joinToString { it.name },
+                                            lyrics = shareLyricsText,
+                                            width = 1080,
+                                            height = 1080,
+                                            glassStyle = selectedGlassStyle,
+                                        )
+                                        val uri = ComposeToImage.saveBitmapAsFile(
+                                            context,
+                                            image,
+                                            "lyrics_${System.currentTimeMillis()}"
+                                        )
+                                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "image/png"
+                                            putExtra(Intent.EXTRA_STREAM, uri)
+                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        }
+                                        context.startActivity(Intent.createChooser(shareIntent, "Share Lyrics"))
+                                        showImageShareDialog = false
+                                    } catch (e: Exception) {
+                                        Toast.makeText(context, "Failed to create image: ${e.message}", Toast.LENGTH_SHORT).show()
+                                    } finally {
+                                        isExportingImage = false
+                                    }
+                                }
+                            },
+                            shape = RoundedCornerShape(16.dp),
+                            modifier = Modifier
+                                .weight(1.5f)
+                                .height(50.dp)
+                        ) {
+                            Text(
+                                text = if (isExportingImage) "Creating..." else stringResource(id = R.string.share),
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 16.sp
+                            )
+                        }
+                    }
                 }
             }
-        )
+        }
     }
 }

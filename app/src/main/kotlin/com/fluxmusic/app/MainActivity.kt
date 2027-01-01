@@ -42,6 +42,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,6 +82,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.ModalDrawerSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
@@ -405,9 +407,21 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleDownloadNotificationIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_SHOW_CANCEL_DOWNLOAD_DIALOG, false) == true) {
+            intent.removeExtra(EXTRA_SHOW_CANCEL_DOWNLOAD_DIALOG)
+            com.fluxmusic.app.playback.DownloadSessionController.requestCancelDialog()
+        }
+        if (intent?.getBooleanExtra(EXTRA_SHOW_RESUME_DOWNLOAD_DIALOG, false) == true) {
+            intent.removeExtra(EXTRA_SHOW_RESUME_DOWNLOAD_DIALOG)
+            com.fluxmusic.app.playback.DownloadSessionController.requestResumeDialog()
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        handleDownloadNotificationIntent(intent)
         if (::navController.isInitialized) {
             handleDeepLinkIntent(intent, navController)
         } else {
@@ -419,6 +433,7 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        handleDownloadNotificationIntent(intent)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_LTR
         WindowCompat.setDecorFitsSystemWindows(window, false)
 
@@ -1000,6 +1015,129 @@ class MainActivity : ComponentActivity() {
                             Screens.Library.route -> R.string.filter_library
                             else -> null
                         }
+                    }
+
+                    val showCancelDownloadDialog by com.fluxmusic.app.playback.DownloadSessionController.showCancelDownloadDialog.collectAsState()
+                    val showResumeDownloadDialog by com.fluxmusic.app.playback.DownloadSessionController.showResumeDownloadDialog.collectAsState()
+
+                    if (showCancelDownloadDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = {
+                                com.fluxmusic.app.playback.DownloadSessionController.dismissCancelDialog()
+                            },
+                            title = {
+                                Text(
+                                    text = "Cancel Download?",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            text = {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Choose what to do with songs already downloaded.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            com.fluxmusic.app.playback.DownloadSessionController.cancelKeepDownloaded(
+                                                this@MainActivity,
+                                                downloadUtil.downloadManager
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Yes, Keep Downloaded")
+                                    }
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            com.fluxmusic.app.playback.DownloadSessionController.cancelDeleteDownloaded(
+                                                this@MainActivity,
+                                                downloadUtil.downloadManager
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "Yes, Delete Downloaded",
+                                            color = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            com.fluxmusic.app.playback.DownloadSessionController.dismissCancelDialog()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("No")
+                                    }
+                                }
+                            },
+                            confirmButton = {}
+                        )
+                    }
+
+                    if (showResumeDownloadDialog) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = {
+                                com.fluxmusic.app.playback.DownloadSessionController.dismissResumeDialog()
+                            },
+                            title = {
+                                Text(
+                                    text = "Resume Download?",
+                                    fontWeight = FontWeight.Bold
+                                )
+                            },
+                            text = {
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "Internet connection is back. Would you like to resume your paused downloads?",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    androidx.compose.material3.Button(
+                                        onClick = {
+                                            com.fluxmusic.app.playback.DownloadSessionController.resumeDownloads(
+                                                this@MainActivity,
+                                                downloadUtil.downloadManager
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Yes")
+                                    }
+                                    TextButton(
+                                        onClick = {
+                                            com.fluxmusic.app.playback.DownloadSessionController.dismissResumeDialog()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("No")
+                                    }
+                                    HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
+                                    androidx.compose.material3.OutlinedButton(
+                                        onClick = {
+                                            com.fluxmusic.app.playback.DownloadSessionController.cancelKeepDownloaded(
+                                                this@MainActivity,
+                                                downloadUtil.downloadManager
+                                            )
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text("Cancel more downloads & Keep Downloaded")
+                                    }
+                                }
+                            },
+                            confirmButton = {}
+                        )
                     }
 
                     CompositionLocalProvider(
@@ -1852,6 +1990,8 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val ACTION_SEARCH = "com.fluxmusic.app.action.SEARCH"
         const val ACTION_LIBRARY = "com.fluxmusic.app.action.LIBRARY"
+        const val EXTRA_SHOW_CANCEL_DOWNLOAD_DIALOG = "com.fluxmusic.app.extra.SHOW_CANCEL_DOWNLOAD_DIALOG"
+        const val EXTRA_SHOW_RESUME_DOWNLOAD_DIALOG = "com.fluxmusic.app.extra.SHOW_RESUME_DOWNLOAD_DIALOG"
     }
 }
 

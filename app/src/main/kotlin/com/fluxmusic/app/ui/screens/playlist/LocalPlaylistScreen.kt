@@ -909,6 +909,10 @@ fun LocalPlaylistScreen(
                                                     }
                                                 }
                                                 else -> {
+                                                    com.fluxmusic.app.playback.DownloadSessionController.registerPlaylistDownload(
+                                                        playlist?.playlist?.name ?: "Playlist",
+                                                        songs.map { it.song.id }
+                                                    )
                                                     songs.forEach { song ->
                                                         val downloadRequest = DownloadRequest
                                                             .Builder(song.song.id, song.song.id.toUri())

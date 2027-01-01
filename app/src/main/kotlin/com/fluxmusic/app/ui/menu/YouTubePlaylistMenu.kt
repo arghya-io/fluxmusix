@@ -652,6 +652,11 @@ fun YouTubePlaylistMenu(
                                                 ?.songs
                                                 .orEmpty()
                                         }
+                                    }.also { list ->
+                                        com.fluxmusic.app.playback.DownloadSessionController.registerPlaylistDownload(
+                                            playlist.title,
+                                            list.map { it.id }
+                                        )
                                     }.forEach { song ->
                                         val downloadRequest = DownloadRequest.Builder(song.id, song.id.toUri())
                                             .setCustomCacheKey(song.id)

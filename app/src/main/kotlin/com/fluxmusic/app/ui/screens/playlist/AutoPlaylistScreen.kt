@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -119,6 +120,7 @@ import com.fluxmusic.app.ui.component.DraggableScrollbar
 import com.fluxmusic.app.ui.component.EmptyPlaceholder
 import com.fluxmusic.app.ui.component.IconButton
 import com.fluxmusic.app.ui.component.LocalMenuState
+import com.fluxmusic.app.ui.component.PlaylistListItem
 import com.fluxmusic.app.ui.component.SongListItem
 import com.fluxmusic.app.ui.component.SortHeader
 import com.fluxmusic.app.ui.menu.SelectionSongMenu
@@ -149,6 +151,9 @@ fun AutoPlaylistScreen(
         if (viewModel.playlist == "liked") stringResource(R.string.liked) else stringResource(R.string.offline)
 
     val songs by viewModel.likedSongs.collectAsState(null)
+    val downloadedPlaylists by viewModel.downloadedPlaylists.collectAsState(emptyList())
+    val fullPlaylistSongIds by viewModel.downloadedFullPlaylistSongIds.collectAsState(emptySet())
+    var downloadedTab by remember { mutableIntStateOf(0) } // 0 = Songs (individual), 1 = Playlists (downloaded in full)
     val mutableSongs = remember { mutableStateListOf<Song>() }
 
     var isSearching by remember { mutableStateOf(false) }
@@ -717,6 +722,58 @@ fun AutoPlaylistScreen(
                         }
                     }
 
+                    // Downloaded split selector: 1. Songs (individual) | 2. Playlists (downloaded in full)
+                    if (viewModel.playlist == "downloaded") {
+                        item(key = "downloaded_tabs") {
+                            val individualCount = filteredSongs.count { it.item.id !in fullPlaylistSongIds }
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = downloadedTab == 0,
+                                    onClick = { downloadedTab = 0 },
+                                    label = { Text("Songs ($individualCount)") }
+                                )
+                                FilterChip(
+                                    selected = downloadedTab == 1,
+                                    onClick = { downloadedTab = 1 },
+                                    label = { Text("Playlists (${downloadedPlaylists.size})") }
+                                )
+                            }
+                        }
+                    }
+
+                    if (viewModel.playlist == "downloaded" && downloadedTab == 1) {
+                        if (downloadedPlaylists.isEmpty()) {
+                            item(key = "empty_downloaded_playlists") {
+                                EmptyPlaceholder(
+                                    icon = R.drawable.playlist_play,
+                                    text = "No playlists downloaded in full yet",
+                                    modifier = Modifier.padding(top = 32.dp)
+                                )
+                            }
+                        } else {
+                            itemsIndexed(
+                                items = downloadedPlaylists,
+                                key = { _, pl -> "dl_pl_${pl.id}" },
+                            ) { _, pl ->
+                                PlaylistListItem(
+                                    playlist = pl,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .combinedClickable(
+                                            onClick = {
+                                                navController.navigate("local_playlist/${pl.id}")
+                                            },
+                                            onLongClick = {}
+                                        )
+                                )
+                            }
+                        }
+                    } else {
                     // Sort Header
                     item(key = "sortHeader") {
                         Row(
@@ -742,8 +799,13 @@ fun AutoPlaylistScreen(
                     }
 
                     // Song items
+                    val visibleSongs = if (viewModel.playlist == "downloaded") {
+                        filteredSongs.filter { it.item.id !in fullPlaylistSongIds }
+                    } else {
+                        filteredSongs
+                    }
                     itemsIndexed(
-                        items = filteredSongs,
+                        items = visibleSongs,
                         key = { _, song -> song.item.id },
                     ) { index, songWrapper ->
                         SongListItem(
@@ -801,6 +863,7 @@ fun AutoPlaylistScreen(
                                 )
                                 .animateItem()
                         )
+                    }
                     }
                 }
             }

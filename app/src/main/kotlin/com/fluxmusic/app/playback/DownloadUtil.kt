@@ -8,6 +8,9 @@ package com.fluxmusic.app.playback
 import android.content.Context
 import android.media.MediaCodecList
 import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import androidx.core.content.getSystemService
 import androidx.core.net.toUri
 import javax.inject.Inject
@@ -246,6 +249,7 @@ constructor(
                                 set(download.request.id, download)
                             }
                         }
+                        DownloadSessionController.onDownloadChanged(context, downloadManager, download)
                     }
                 }
             )
@@ -259,6 +263,20 @@ constructor(
                 result[cursor.download.request.id] = cursor.download
             }
             downloads.value = result
+        }
+
+        runCatching {
+            val netRequest = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build()
+            connectivityManager.registerNetworkCallback(
+                netRequest,
+                object : ConnectivityManager.NetworkCallback() {
+                    override fun onAvailable(network: Network) {
+                        DownloadSessionController.onNetworkReconnected(context, downloadManager)
+                    }
+                }
+            )
         }
     }
 
