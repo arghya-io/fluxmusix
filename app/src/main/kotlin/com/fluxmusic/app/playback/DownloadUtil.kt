@@ -35,6 +35,7 @@ import com.fluxmusic.app.db.entities.FormatEntity
 import com.fluxmusic.app.db.entities.SongEntity
 import com.fluxmusic.app.di.DownloadCache
 import com.fluxmusic.app.di.PlayerCache
+import com.fluxmusic.app.utils.NetworkConnectivityObserver
 import com.fluxmusic.app.utils.YTPlayerUtils
 import com.fluxmusic.app.utils.StreamClientUtils
 import com.fluxmusic.app.utils.enumPreference
@@ -46,9 +47,14 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
+import okhttp3.ConnectionPool
+import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.time.LocalDateTime
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 @Singleton
@@ -64,11 +70,12 @@ constructor(
     private val connectivityManager = context.getSystemService<ConnectivityManager>()!!
     private val audioQuality by enumPreference(context, AudioQualityKey, AudioQuality.AUTO)
     private val preferredStreamClient by enumPreference(context, PlayerStreamClientKey, PlayerStreamClient.ANDROID_VR)
-    private val songUrlCache = HashMap<String, Pair<String, Long>>()
+    private val songUrlCache = ConcurrentHashMap<String, Pair<String, Long>>()
+    private val metadataScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    // Anti-Bot & Throttling Fields
-    private val downloadExecutor = Executors.newFixedThreadPool(3)
-    @Volatile private var currentMaxParallelDownloads = 3
+    // Parallelism & Adaptive Throttling Fields
+    private val downloadExecutor = Executors.newFixedThreadPool(DEFAULT_MAX_PARALLEL_DOWNLOADS)
+    @Volatile private var currentMaxParallelDownloads = DEFAULT_MAX_PARALLEL_DOWNLOADS
     @Volatile private var cooldownUntilMs = 0L
     private val consecutiveThrottleSignals = AtomicInteger(0)
 
@@ -77,12 +84,24 @@ constructor(
     }
 
     private val mediaOkHttpClient: OkHttpClient by lazy {
+        val dispatcher = Dispatcher().apply {
+            maxRequests = 32
+            maxRequestsPerHost = 12
+        }
         OkHttpClient
             .Builder()
+            .dispatcher(dispatcher)
+            .connectionPool(ConnectionPool(10, 5, TimeUnit.MINUTES))
+            .connectTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(20, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
             .proxy(YouTube.streamProxy)
             .followRedirects(true)
             .followSslRedirects(true)
             .addInterceptor { chain ->
+                if (NetworkConnectivityObserver.isOfflineMode) {
+                    throw IOException("Offline mode is enabled")
+                }
                 val request = chain.request()
                 val host = request.url.host
                 val isYouTubeMediaHost =
@@ -94,10 +113,10 @@ constructor(
 
                 if (!isYouTubeMediaHost) return@addInterceptor chain.proceed(request)
 
-                // Force ANDROID_VR User-Agent to match download stream creation
-                val exactClientName = "ANDROID_VR"
-                val userAgent = StreamClientUtils.resolveUserAgent(exactClientName)
-                val originReferer = StreamClientUtils.resolveOriginReferer(exactClientName)
+                // Dynamically match User-Agent & Origin/Referer to the stream URL's `?c=` client parameter
+                val clientParam = request.url.queryParameter("c")?.trim().orEmpty()
+                val userAgent = StreamClientUtils.resolveUserAgent(clientParam)
+                val originReferer = StreamClientUtils.resolveOriginReferer(clientParam)
 
                 val builder = request.newBuilder().header("User-Agent", userAgent)
                 originReferer.origin?.let { builder.header("Origin", it) }
@@ -145,7 +164,7 @@ constructor(
                 YTPlayerUtils.playerResponseForPlayback(
                     mediaId,
                     audioQuality = audioQuality,
-                    preferredStreamClient = PlayerStreamClient.ANDROID_VR,
+                    preferredStreamClient = preferredStreamClient,
                     connectivityManager = connectivityManager,
                     networkMetered = networkMeteredPref,
                     avoidCodecs = avoidStreamCodecs,
@@ -153,28 +172,19 @@ constructor(
             }.getOrThrow()
 
             val format = playbackData.format
-
             val vd = playbackData.videoDetails
-            val fallbackQueueSong = if (vd?.title.isNullOrBlank() || (vd?.lengthSeconds?.toIntOrNull() ?: 0) <= 0) {
-                runBlocking(Dispatchers.IO) {
-                    YouTube.queue(listOf(mediaId)).getOrNull()?.firstOrNull()
-                }
-            } else null
-
             val resolvedTitle = vd?.title?.takeIf { it.isNotBlank() }
-                ?: fallbackQueueSong?.title?.takeIf { it.isNotBlank() }
             val resolvedDuration = vd?.lengthSeconds?.toIntOrNull()?.takeIf { it > 0 }
-                ?: fallbackQueueSong?.duration?.takeIf { it > 0 }
             val resolvedThumb = vd?.thumbnail?.thumbnails?.lastOrNull()?.url
-                ?: fallbackQueueSong?.thumbnail
 
+            // Persist format and song metadata without blocking on extra YouTube.queue network calls
             database.query {
                 upsert(
                     FormatEntity(
                         id = mediaId,
                         itag = format.itag,
                         mimeType = format.mimeType.split(";")[0],
-                        codecs = format.mimeType.split("codecs=")[1].removeSurrounding("\""),
+                        codecs = format.mimeType.split("codecs=").getOrNull(1)?.removeSurrounding("\"") ?: "",
                         bitrate = format.bitrate,
                         sampleRate = format.audioSampleRate,
                         contentLength = format.contentLength ?: C.LENGTH_UNSET.toLong(),
@@ -208,15 +218,34 @@ constructor(
                 upsert(updatedSong)
             }
 
-            val totalLength = format.contentLength ?: C.LENGTH_UNSET.toLong()
-            val streamUrlWithRange = if (totalLength > 0) {
-                "${playbackData.streamUrl}&range=0-$totalLength"
-            } else {
-                playbackData.streamUrl
+            // Enrich missing metadata asynchronously so it never delays download start
+            if (resolvedTitle == null || resolvedDuration == null) {
+                metadataScope.launch {
+                    val fallbackSong = runCatching {
+                        YouTube.queue(listOf(mediaId)).getOrNull()?.firstOrNull()
+                    }.getOrNull() ?: return@launch
+
+                    database.query {
+                        val existing = getSongByIdBlocking(mediaId)?.song ?: return@query
+                        val needsMeta = existing.title == "Unknown" || existing.title.isBlank() || existing.duration == 0
+                        if (needsMeta) {
+                            upsert(
+                                existing.copy(
+                                    title = fallbackSong.title.takeIf { it.isNotBlank() } ?: existing.title,
+                                    duration = fallbackSong.duration?.takeIf { it > 0 } ?: existing.duration,
+                                    thumbnailUrl = existing.thumbnailUrl ?: fallbackSong.thumbnail,
+                                )
+                            )
+                        }
+                    }
+                }
             }
 
-            songUrlCache[mediaId] = streamUrlWithRange to (System.currentTimeMillis() + (60 * 60 * 1000L))
-            dataSpec.withUri(streamUrlWithRange.toUri())
+            // Use clean stream URL without forcing single-shot `&range=0-totalLength` (avoids CDN throttling)
+            val streamUrl = playbackData.streamUrl
+            val ttlMs = (playbackData.streamExpiresInSeconds.coerceAtLeast(300) * 1000L).coerceAtMost(60 * 60 * 1000L)
+            songUrlCache[mediaId] = streamUrl to (System.currentTimeMillis() + ttlMs)
+            dataSpec.withUri(streamUrl.toUri())
         }
 
     val downloadNotificationHelper =
@@ -301,15 +330,15 @@ constructor(
 
         val reducedParallelDownloads =
             when {
-                nextStrikeCount >= 4 -> MIN_PARALLEL_DOWNLOADS
-                nextStrikeCount >= 2 -> DEFAULT_MAX_PARALLEL_DOWNLOADS - 1
+                nextStrikeCount >= 5 -> MIN_PARALLEL_DOWNLOADS
+                nextStrikeCount >= 3 -> DEFAULT_MAX_PARALLEL_DOWNLOADS - 2
                 else -> currentMaxParallelDownloads
             }.coerceIn(MIN_PARALLEL_DOWNLOADS, DEFAULT_MAX_PARALLEL_DOWNLOADS)
 
         val cooldownMs =
             when {
-                nextStrikeCount >= 4 -> LONG_COOLDOWN_MS
-                nextStrikeCount >= 2 -> SHORT_COOLDOWN_MS
+                nextStrikeCount >= 5 -> LONG_COOLDOWN_MS
+                nextStrikeCount >= 3 -> SHORT_COOLDOWN_MS
                 else -> 0L
             }
 
@@ -351,9 +380,9 @@ constructor(
     }
 
     companion object {
-        private const val DEFAULT_MAX_PARALLEL_DOWNLOADS = 3
-        private const val MIN_PARALLEL_DOWNLOADS = 1
-        private const val SHORT_COOLDOWN_MS = 2_500L
-        private const val LONG_COOLDOWN_MS = 8_000L
+        private const val DEFAULT_MAX_PARALLEL_DOWNLOADS = 5
+        private const val MIN_PARALLEL_DOWNLOADS = 2
+        private const val SHORT_COOLDOWN_MS = 1_000L
+        private const val LONG_COOLDOWN_MS = 3_000L
     }
 }
