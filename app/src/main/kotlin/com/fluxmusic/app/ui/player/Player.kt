@@ -37,8 +37,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import com.fluxmusic.app.ui.component.EightDEarphonesOverlay
 import com.fluxmusic.app.utils.AudioOutputHelper
-import com.fluxmusic.app.ui.component.EightDEarphonesOverlayDialog
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.BorderStroke
@@ -2216,13 +2216,6 @@ private fun SpotifyPlayerContent(
         prevEightDState = isEightDEnabled
     }
 
-    LaunchedEffect(showEightDOverlay) {
-        if (showEightDOverlay) {
-            delay(4500L)
-            showEightDOverlay = false
-        }
-    }
-
     // Keep 8D spatial cues automatically tuned to current audio output (headphones vs speaker)
     val playerAudioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
     DisposableEffect(playerAudioManager) {
@@ -2243,11 +2236,11 @@ private fun SpotifyPlayerContent(
         }
     }
 
-    if (showEightDOverlay) {
-        EightDEarphonesOverlayDialog(
-            onDismiss = { showEightDOverlay = false }
-        )
-    }
+    EightDEarphonesOverlay(
+        visible = showEightDOverlay,
+        onDismiss = { showEightDOverlay = false },
+    )
+
     }
 
     // Connect / Audio Output Bottom Sheet with dynamic AudioManager output detection & in-app switching
