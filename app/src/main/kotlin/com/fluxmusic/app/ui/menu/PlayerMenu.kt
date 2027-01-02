@@ -38,6 +38,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
+import com.fluxmusic.app.playback.AdaptiveEightDAudioProcessor
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -410,49 +414,239 @@ fun PlayerMenu(
     ) {
         item {
             val isEightDEnabled by playerConnection.isEightDEnabled.collectAsState()
-            ListItem(
-                headlineContent = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+            val eightDMode by playerConnection.eightDMode.collectAsState()
+            val eightDPlacement by playerConnection.eightDPlacement.collectAsState()
+            val eightDDepth by playerConnection.eightDDepth.collectAsState()
+            val eightDSpeed by playerConnection.eightDSpeedMultiplier.collectAsState()
+
+            var placementExpanded by remember { mutableStateOf(false) }
+            var motionExpanded by remember { mutableStateOf(false) }
+
+            val placementLabel = when (eightDPlacement) {
+                AdaptiveEightDAudioProcessor.Placement.ORBIT_360 -> "360° (Front & Back)"
+                AdaptiveEightDAudioProcessor.Placement.FORWARD -> "Forward (Face Side)"
+                AdaptiveEightDAudioProcessor.Placement.BACKWARD -> "Backward (Back of Head)"
+                AdaptiveEightDAudioProcessor.Placement.MIDDLE_TO_BOTH_SIDES -> "Middle to Both Sides"
+            }
+            val motionLabel = when (eightDMode) {
+                AdaptiveEightDAudioProcessor.Mode.AUTO_ADAPTIVE -> "Auto (Song Adaptive)"
+                AdaptiveEightDAudioProcessor.Mode.SLOW -> "Slow"
+                AdaptiveEightDAudioProcessor.Mode.FAST -> "Fast"
+                AdaptiveEightDAudioProcessor.Mode.OFF -> "Auto (Song Adaptive)"
+            }
+
+            Column(modifier = Modifier.fillMaxWidth()) {
+                ListItem(
+                    headlineContent = {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(text = "8D Spatial Audio")
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                            ) {
+                                Text(
+                                    text = "BETA",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    },
+                    leadingContent = {
+                        Icon(
+                            painter = painterResource(R.drawable.waves),
+                            contentDescription = null,
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = isEightDEnabled,
+                            onCheckedChange = { enabled ->
+                                playerConnection.setEightDEnabled(enabled)
+                            },
+                        )
+                    },
+                    modifier = Modifier.clickable {
+                        playerConnection.setEightDEnabled(!isEightDEnabled)
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                )
+
+                if (isEightDEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = 20.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Text(text = "8D Spatial Audio")
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                        // Placement dropdown (no chips)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
                         ) {
                             Text(
-                                text = "BETA",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                text = "Mode",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Box {
+                                OutlinedButton(
+                                    onClick = { placementExpanded = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = placementLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = placementExpanded,
+                                    onDismissRequest = { placementExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("360° (Front & Back)") },
+                                        onClick = {
+                                            playerConnection.setEightDPlacement(AdaptiveEightDAudioProcessor.Placement.ORBIT_360)
+                                            placementExpanded = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Forward (Face Side)") },
+                                        onClick = {
+                                            playerConnection.setEightDPlacement(AdaptiveEightDAudioProcessor.Placement.FORWARD)
+                                            placementExpanded = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Backward (Back of Head)") },
+                                        onClick = {
+                                            playerConnection.setEightDPlacement(AdaptiveEightDAudioProcessor.Placement.BACKWARD)
+                                            placementExpanded = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Middle to Both Sides") },
+                                        onClick = {
+                                            playerConnection.setEightDPlacement(AdaptiveEightDAudioProcessor.Placement.MIDDLE_TO_BOTH_SIDES)
+                                            placementExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Motion dropdown (no chips)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(
+                                text = "Motion",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Box {
+                                OutlinedButton(
+                                    onClick = { motionExpanded = true },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = motionLabel,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        maxLines = 1,
+                                    )
+                                }
+                                DropdownMenu(
+                                    expanded = motionExpanded,
+                                    onDismissRequest = { motionExpanded = false },
+                                ) {
+                                    DropdownMenuItem(
+                                        text = { Text("Auto (Song Adaptive)") },
+                                        onClick = {
+                                            playerConnection.setEightDMode(AdaptiveEightDAudioProcessor.Mode.AUTO_ADAPTIVE)
+                                            motionExpanded = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Slow") },
+                                        onClick = {
+                                            playerConnection.setEightDMode(AdaptiveEightDAudioProcessor.Mode.SLOW)
+                                            motionExpanded = false
+                                        },
+                                    )
+                                    DropdownMenuItem(
+                                        text = { Text("Fast") },
+                                        onClick = {
+                                            playerConnection.setEightDMode(AdaptiveEightDAudioProcessor.Mode.FAST)
+                                            motionExpanded = false
+                                        },
+                                    )
+                                }
+                            }
+                        }
+
+                        // Depth slider
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Depth",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = "${(eightDDepth * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = eightDDepth,
+                                valueRange = 0f..1f,
+                                onValueChange = { playerConnection.setEightDDepth(it) },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        // Speed multiplier slider
+                        Column {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Speed",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = String.format(java.util.Locale.US, "%.1fx", eightDSpeed),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                            Slider(
+                                value = eightDSpeed,
+                                valueRange = 0.5f..2.0f,
+                                onValueChange = { playerConnection.setEightDSpeedMultiplier(it) },
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
-                },
-                leadingContent = {
-                    Icon(
-                        painter = painterResource(R.drawable.waves),
-                        contentDescription = null,
-                    )
-                },
-                trailingContent = {
-                    Switch(
-                        checked = isEightDEnabled,
-                        onCheckedChange = { enabled ->
-                            playerConnection.setEightDEnabled(enabled)
-                            if (enabled) onDismiss()
-                        },
-                    )
-                },
-                modifier = Modifier.clickable {
-                    val next = !isEightDEnabled
-                    playerConnection.setEightDEnabled(next)
-                    if (next) onDismiss()
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-            )
+                }
+            }
         }
         onShowLyrics?.let { open ->
             item { MenuRow(R.drawable.lyrics, "Lyrics") { onDismiss(); open() } }

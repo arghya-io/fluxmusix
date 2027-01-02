@@ -4270,14 +4270,25 @@ class MusicService :
     }
 
     val eightDAudioProcessor = AdaptiveEightDAudioProcessor()
+    val soundBoostAudioProcessor = SoundBoostAudioProcessor()
+
     val isEightDEnabled = MutableStateFlow(false)
+    val eightDMode = MutableStateFlow(AdaptiveEightDAudioProcessor.Mode.AUTO_ADAPTIVE)
+    val eightDPlacement = MutableStateFlow(AdaptiveEightDAudioProcessor.Placement.ORBIT_360)
+    val eightDDepth = MutableStateFlow(0.75f)
+    val eightDSpeedMultiplier = MutableStateFlow(1f)
+
+    val isSoundBoostEnabled = MutableStateFlow(false)
+    val soundBoostPercent = MutableStateFlow(35f)
 
     fun setEightDEnabled(enabled: Boolean) {
         isEightDEnabled.value = enabled
         if (enabled) {
             updateAudioOffload(false)
-            eightDAudioProcessor.setMode(AdaptiveEightDAudioProcessor.Mode.AUTO_ADAPTIVE)
-            // Flush pipeline so Media3 activates the processor immediately on current track
+            eightDAudioProcessor.setMode(eightDMode.value)
+            eightDAudioProcessor.setPlacement(eightDPlacement.value)
+            eightDAudioProcessor.setDepth(eightDDepth.value)
+            eightDAudioProcessor.setSpeedMultiplier(eightDSpeedMultiplier.value)
             val pos = player.currentPosition
             if (pos >= 0L && player.mediaItemCount > 0) {
                 player.seekTo(pos)
@@ -4287,8 +4298,54 @@ class MusicService :
         }
     }
 
+    fun setEightDMode(mode: AdaptiveEightDAudioProcessor.Mode) {
+        val safeMode = if (mode == AdaptiveEightDAudioProcessor.Mode.OFF) {
+            AdaptiveEightDAudioProcessor.Mode.AUTO_ADAPTIVE
+        } else mode
+        eightDMode.value = safeMode
+        if (isEightDEnabled.value) {
+            eightDAudioProcessor.setMode(safeMode)
+        }
+    }
+
+    fun setEightDPlacement(placement: AdaptiveEightDAudioProcessor.Placement) {
+        eightDPlacement.value = placement
+        eightDAudioProcessor.setPlacement(placement)
+    }
+
+    fun setEightDDepth(depth: Float) {
+        val clamped = depth.coerceIn(0f, 1f)
+        eightDDepth.value = clamped
+        eightDAudioProcessor.setDepth(clamped)
+    }
+
+    fun setEightDSpeedMultiplier(multiplier: Float) {
+        val clamped = multiplier.coerceIn(0.5f, 2f)
+        eightDSpeedMultiplier.value = clamped
+        eightDAudioProcessor.setSpeedMultiplier(clamped)
+    }
+
     fun setEightDSpatialCues(enabled: Boolean) {
         eightDAudioProcessor.setSpatialCues(enabled)
+    }
+
+    fun setSoundBoostEnabled(enabled: Boolean) {
+        isSoundBoostEnabled.value = enabled
+        soundBoostAudioProcessor.setEnabled(enabled)
+        soundBoostAudioProcessor.setBoostPercent(soundBoostPercent.value)
+        if (enabled) {
+            updateAudioOffload(false)
+            val pos = player.currentPosition
+            if (pos >= 0L && player.mediaItemCount > 0) {
+                player.seekTo(pos)
+            }
+        }
+    }
+
+    fun setSoundBoostPercent(percent: Float) {
+        val clamped = percent.coerceIn(0f, 100f)
+        soundBoostPercent.value = clamped
+        soundBoostAudioProcessor.setBoostPercent(clamped)
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -4310,7 +4367,7 @@ class MusicService :
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                 .setAudioProcessorChain(
                     DefaultAudioSink.DefaultAudioProcessorChain(
-                        arrayOf<androidx.media3.common.audio.AudioProcessor>(eightDAudioProcessor),
+                        arrayOf<androidx.media3.common.audio.AudioProcessor>(eightDAudioProcessor, soundBoostAudioProcessor),
                         SilenceSkippingAudioProcessor(
                             1_500_000L,
                             0.35f,

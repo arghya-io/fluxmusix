@@ -87,6 +87,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedIconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -1283,6 +1284,7 @@ private fun SpotifyPlayerContent(
     var statusBannerText by remember { mutableStateOf<String?>(null) }
     var statusBannerSeq by remember { mutableIntStateOf(0) }
     var showConnectSheet by remember { mutableStateOf(false) }
+    var isBluetoothOutputActive by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     // Live lyrics state & auto-fetch without tapping
@@ -1757,9 +1759,11 @@ private fun SpotifyPlayerContent(
                 ) {
                     IconButton(onClick = { showConnectSheet = true }) {
                         Icon(
-                            painter = painterResource(R.drawable.connect_devices),
-                            contentDescription = "Connect to a device",
-                            tint = textColor.copy(alpha = 0.88f),
+                            painter = painterResource(
+                                if (isBluetoothOutputActive) R.drawable.bluetooth else R.drawable.connect_devices
+                            ),
+                            contentDescription = if (isBluetoothOutputActive) "Bluetooth audio connected" else "Connect to a device",
+                            tint = if (isBluetoothOutputActive) MaterialTheme.colorScheme.primary else textColor.copy(alpha = 0.88f),
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -2224,6 +2228,7 @@ private fun SpotifyPlayerContent(
         val syncCues = {
             val devices = AudioOutputHelper.listOutputDevices(context, playerAudioManager)
             val active = devices.firstOrNull { it.isActive }
+            isBluetoothOutputActive = active?.kind == AudioOutputHelper.OutputKind.BLUETOOTH
             playerConnection.setEightDSpatialCues(active?.kind != AudioOutputHelper.OutputKind.SPEAKER)
         }
         syncCues()
@@ -2585,6 +2590,62 @@ private fun SpotifyPlayerContent(
                     },
                     modifier = Modifier.fillMaxWidth()
                 )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                val isBoostEnabled by playerConnection.isSoundBoostEnabled.collectAsState()
+                val boostPercent by playerConnection.soundBoostPercent.collectAsState()
+                val boostDb = if (isBoostEnabled) (boostPercent / 100f) * 10f else 0f
+
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Sound Booster",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isBoostEnabled) {
+                                        String.format(java.util.Locale.US, "+%.1f dB (limiter protected)", boostDb)
+                                    } else {
+                                        "Soft-limited loudness boost"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isBoostEnabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(
+                                checked = isBoostEnabled,
+                                onCheckedChange = { playerConnection.setSoundBoostEnabled(it) }
+                            )
+                        }
+
+                        if (isBoostEnabled) {
+                            Slider(
+                                value = boostPercent,
+                                valueRange = 0f..100f,
+                                onValueChange = { playerConnection.setSoundBoostPercent(it) },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(12.dp))
 

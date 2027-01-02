@@ -79,14 +79,21 @@ class PlayerConnection(
 
     val error = MutableStateFlow<PlaybackException?>(null)
     val isEightDEnabled = service.isEightDEnabled
+    val eightDMode = service.eightDMode
+    val eightDPlacement = service.eightDPlacement
+    val eightDDepth = service.eightDDepth
+    val eightDSpeedMultiplier = service.eightDSpeedMultiplier
+    val isSoundBoostEnabled = service.isSoundBoostEnabled
+    val soundBoostPercent = service.soundBoostPercent
 
-    fun setEightDEnabled(enabled: Boolean) {
-        service.setEightDEnabled(enabled)
-    }
-
-    fun setEightDSpatialCues(enabled: Boolean) {
-        service.setEightDSpatialCues(enabled)
-    }
+    fun setEightDEnabled(enabled: Boolean) = service.setEightDEnabled(enabled)
+    fun setEightDMode(mode: AdaptiveEightDAudioProcessor.Mode) = service.setEightDMode(mode)
+    fun setEightDPlacement(placement: AdaptiveEightDAudioProcessor.Placement) = service.setEightDPlacement(placement)
+    fun setEightDDepth(depth: Float) = service.setEightDDepth(depth)
+    fun setEightDSpeedMultiplier(multiplier: Float) = service.setEightDSpeedMultiplier(multiplier)
+    fun setEightDSpatialCues(enabled: Boolean) = service.setEightDSpatialCues(enabled)
+    fun setSoundBoostEnabled(enabled: Boolean) = service.setSoundBoostEnabled(enabled)
+    fun setSoundBoostPercent(percent: Float) = service.setSoundBoostPercent(percent)
 
     fun setPreferredAudioOutput(deviceInfo: android.media.AudioDeviceInfo?) {
         service.setPreferredAudioOutput(deviceInfo)

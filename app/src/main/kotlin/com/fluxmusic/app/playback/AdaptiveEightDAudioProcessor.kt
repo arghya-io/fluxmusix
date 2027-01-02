@@ -8,8 +8,10 @@ import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -18,74 +20,146 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * "8D" orbit for 16-bit stereo PCM that follows each song's dynamics. Bass stays centred;
- * the rest is panned, with subtle inter-ear delay and shading. Designed for headphones.
+ * Song-adaptive "8D" audio for 16-bit stereo PCM, designed for headphones.
  *
- * Controls may be called from any thread. DSP state belongs to the playback thread.
- *
- * Media3 reads [isActive] only when the audio pipeline is flushed. After switching from OFF
- * to another mode, flush the player (e.g. seek to the current position). Switching to OFF
- * fades out immediately, and the processor leaves the pipeline on the next flush.
+ * [Mode] sets how fast things move and [Placement] sets where. Bass stays centred.
+ * Media3 reads [isActive] on flush: after switching from OFF, seek to the current position.
  */
 @OptIn(UnstableApi::class)
 class AdaptiveEightDAudioProcessor : BaseAudioProcessor() {
 
     enum class Mode { OFF, AUTO_ADAPTIVE, SLOW, FAST }
 
+    enum class Placement { ORBIT_360, FORWARD, BACKWARD, MIDDLE_TO_BOTH_SIDES }
+
     @Volatile private var mode = Mode.OFF
-    @Volatile private var depth = DEFAULT_DEPTH
+    @Volatile private var placement = Placement.ORBIT_360
+    @Volatile private var publishedHold = 0f
+    @Volatile private var publishedSpread = 0f
+    @Volatile private var depth = 0.75f
     @Volatile private var speedMultiplier = 1f
     @Volatile private var spatialCues = true
-    @Volatile private var analysisResetRequested = false
+    @Volatile private var newTrackRequested = false
     @Volatile private var publishedAngle = 0f
     @Volatile private var publishedSpeedHz = 0f
+    @Volatile private var publishedBpm = 0f
 
     private var sampleRate = 44_100
-    private var windowSize = 1
-    private var lowPassCoeff = 0f
 
-    // Loudness tracking
-    private var windowSum = 0.0
-    private var windowFrames = 0
-    private var baselineRms = 0f
-    private var baselineAge = 0f
-    private var energy = 0f
-
-    // Bass onset detection
-    private var lowPass = 0f
-    private var bassEnvelope = 0f
-    private var bassAverage = 0f
-    private var beatPulse = 0f
-    private var smoothedBeat = 0f
-    private var secondsSinceBeat = 1f
-
-    // Motion and gains
-    private var phase = 0.0
-    private var speedHz = SLOW_HZ
-    private var smoothedDepth = 0f
-    private var cueAmount = 0f
-
-    // Per-sample ramps (no zipper noise)
-    private val bassGain = Ramp(1f)
-    private val leftGain = Ramp(1f)
-    private val rightGain = Ramp(1f)
-    private val sideGain = Ramp(1f)
-    private val leftDelay = Ramp(0f)
-    private val rightDelay = Ramp(0f)
-    private val leftShade = Ramp(0f)
-    private val rightShade = Ramp(0f)
-
-    // Far-ear filters and delay lines
+    // Audio filters
+    private var subCoeff = 0f
+    private var highCoeff = 0f
+    private var kickCoeff = 0f
+    private var voiceFloorCoeff = 0f
+    private var voiceTopCoeff = 0f
     private var shadeCoeff = 0f
-    private var leftShadeState = 0f
-    private var rightShadeState = 0f
-    private val leftRing = FloatArray(RING_SIZE)
-    private val rightRing = FloatArray(RING_SIZE)
-    private var ringIndex = 0
+    private var low1 = 0f
+    private var low2 = 0f
+    private var low3 = 0f
+    private var presenceLow = 0f
+    private var shadeLeft = 0f
+    private var shadeRight = 0f
+
+    // Inter-ear delay and room
+    private val itdLeft = FloatArray(ITD_SIZE)
+    private val itdRight = FloatArray(ITD_SIZE)
+    private var itdIndex = 0
+    private var room = FloatArray(1)
+    private var tail = FloatArray(1)
+    private var roomIndex = 0
+    private var tailDamp = 0f
+    private var limiter = 1f
+    private var limiterRelease = 0f
+
+    // Analysis, updated every hop of about 12 ms
+    private var hopSize = 512
+    private var hopSeconds = 0.0116f
+    private var hopFrames = 0
+    private var fullSum = 0f
+    private var lowSum = 0f
+    private var highSum = 0f
+    private var lowEnvelope = 0f
+    private var highEnvelope = 0f
+    private var previousLowDb = GATE_DB
+    private var previousHighDb = GATE_DB
+    private val onsets = FloatArray(HISTORY)
+    private val ordered = FloatArray(HISTORY)
+    private var onsetIndex = 0
+    private var onsetCount = 0
+    private var hopsSinceTempo = 0
+    private var onsetMean = 0f
+    private var onsetDeviation = 0f
+    private var sinceHit = 1f
+    private var bpm = 0f
+    private var candidateBpm = 0f
+    private val loudness = Range()
+    private val bass = Range()
+    private var loudDb = GATE_DB
+    private var bassDb = GATE_DB
+    private var bassHistoryDb = GATE_DB
+    private var heardSeconds = 0f
+    private var sinceDrop = 100f
+    private var intensity = 0f
+    private var beatsPerTurn = 8
+
+    // Speech detection
+    private var sub1 = 0f
+    private var sub2 = 0f
+    private var sub3 = 0f
+    private var voiceFloor = 0f
+    private var voiceBand = 0f
+    private var subSum = 0f
+    private var voiceSum = 0f
+    private var previousSubDb = GATE_DB
+    private var voiceShortDb = GATE_DB
+    private var voiceLongDb = GATE_DB
+    private var speechEvidence = 0f
+    private var pauseSeconds = 0f
+    private var speechDetected = false
+
+    // Motion
+    private val weights = FloatArray(Placement.values().size)
+    private var speechHold = 0f
+    private var phase = 0.0
+    private var direction = 1
+    private var smoothedDirection = 1f
+    private var speedHz = 0.15f
+    private var hitPulse = 0f
+    private var dropPulse = 0f
+    private var amount = 0f
+    private var blend = 0f
+    private var cueAmount = 0f
+    private var effectDirty = false
+
+    private val spreadGain = Ramp()
+    private val blendRamp = Ramp()
+    private val leftGain = Ramp()
+    private val rightGain = Ramp()
+    private val bassGain = Ramp()
+    private val sideGain = Ramp()
+    private val leftDelay = Ramp()
+    private val rightDelay = Ramp()
+    private val leftShade = Ramp()
+    private val rightShade = Ramp()
+    private val roomLeft = Ramp()
+    private val roomRight = Ramp()
 
     fun setMode(mode: Mode) {
         this.mode = mode
     }
+
+    /** Safe to change during playback: placements crossfade. */
+    fun setPlacement(placement: Placement) {
+        this.placement = placement
+    }
+
+    fun getPlacement(): Placement = placement
+
+    /** 0..1: how firmly BACKWARD is holding still for speech. */
+    fun getCurrentSpeechHold(): Float = if (mode == Mode.OFF) 0f else publishedHold
+
+    /** 0..1: current widening in MIDDLE_TO_BOTH_SIDES. */
+    fun getActiveSpread(): Float = if (mode == Mode.OFF) 0f else publishedSpread
 
     fun setDepth(depth: Float) {
         if (!depth.isNaN()) this.depth = depth.coerceIn(0f, 1f)
@@ -95,23 +169,23 @@ class AdaptiveEightDAudioProcessor : BaseAudioProcessor() {
         if (!multiplier.isNaN()) speedMultiplier = multiplier.coerceIn(0.5f, 2f)
     }
 
-    /** Inter-ear delay and head/rear shading. Turn off to compare, or for speakers. */
+    /** Delay, shading and room. Without them the effect is plain panning. */
     fun setSpatialCues(enabled: Boolean) {
         spatialCues = enabled
     }
 
-    /**
-     * Optional: call on media item transitions, because gapless track changes are not
-     * guaranteed to flush. Restarts song analysis without making the pan position jump.
-     */
+    /** Call on media item transitions: gapless track changes may not flush. */
     fun resetForNewTrack() {
-        analysisResetRequested = true
+        newTrackRequested = true
     }
 
-    /** Orbit phase in radians, 0..2π. Stereo position is sin(angle): -1 left, +1 right. */
+    /** Apparent direction in radians: 0 front, π/2 right, π behind, 3π/2 left. */
     fun getCurrentPanAngle(): Float = if (mode == Mode.OFF) 0f else publishedAngle
 
     fun getCurrentSpeedHz(): Float = if (mode == Mode.OFF) 0f else publishedSpeedHz
+
+    /** Estimated tempo, or 0 while still listening. May be half or double the notated tempo. */
+    fun getCurrentBpm(): Float = if (mode == Mode.OFF) 0f else publishedBpm
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
         val supported = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT &&
@@ -127,244 +201,541 @@ class AdaptiveEightDAudioProcessor : BaseAudioProcessor() {
         if (byteCount == 0) return
         val output = replaceOutputBuffer(byteCount)
 
-        if (analysisResetRequested) {
-            analysisResetRequested = false
+        if (newTrackRequested) {
+            newTrackRequested = false
             resetAnalysis()
         }
 
         val activeMode = mode
-        if (activeMode == Mode.OFF && smoothedDepth < SILENT_DEPTH) {
-            resetEffect()
+        if (activeMode == Mode.OFF && blend < 0.001f) {
+            if (effectDirty) resetEffect()
             output.put(inputBuffer)
-            output.flip()
-            return
+        } else {
+            var framesLeft = byteCount / 4
+            while (framesLeft > 0) {
+                val frames = min(framesLeft, CONTROL_FRAMES)
+                updateMotion(frames, activeMode)
+                render(inputBuffer, output, frames)
+                framesLeft -= frames
+            }
         }
-
-        var framesLeft = byteCount / BYTES_PER_FRAME
-        while (framesLeft > 0) {
-            val frames = min(framesLeft, CONTROL_FRAMES)
-            processBlock(inputBuffer, output, frames, activeMode)
-            framesLeft -= frames
-        }
-        if (inputBuffer.hasRemaining()) {
-            output.put(inputBuffer)
-        }
+        if (inputBuffer.hasRemaining()) output.put(inputBuffer) // unaligned trailing bytes
         output.flip()
     }
 
-    private fun processBlock(input: ByteBuffer, output: ByteBuffer, frames: Int, activeMode: Mode) {
+    private fun updateMotion(frames: Int, activeMode: Mode) {
         val seconds = frames.toFloat() / sampleRate
         val adaptive = activeMode == Mode.AUTO_ADAPTIVE
+        val drive = max(intensity, dropPulse)
 
-        // Rotation speed: attack/release smoothing, plus a small smoothed beat nudge.
         val targetHz = when (activeMode) {
-            Mode.AUTO_ADAPTIVE -> CALM_HZ + (INTENSE_HZ - CALM_HZ) * energy
-            Mode.SLOW -> SLOW_HZ
-            Mode.FAST -> FAST_HZ
+            Mode.AUTO_ADAPTIVE ->
+                if (bpm > 0f) bpm / 60f / (if (dropPulse > 0.4f) 4 else beatsPerTurn)
+                else 0.08f + 0.35f * drive
+            Mode.SLOW -> 0.07f
+            Mode.FAST -> 0.32f
             Mode.OFF -> speedHz
         }
-        val speedTau = if (targetHz > speedHz) SPEED_ATTACK_S else SPEED_RELEASE_S
-        speedHz += (targetHz - speedHz) * smoothing(seconds, speedTau)
-        smoothedBeat += ((if (adaptive) beatPulse else 0f) - smoothedBeat) *
-            smoothing(seconds, BEAT_SMOOTH_S)
-        beatPulse *= 1f - smoothing(seconds, BEAT_DECAY_S)
+        speedHz += (targetHz - speedHz) * smoothing(seconds, if (targetHz > speedHz) 0.5f else 1.5f)
+        hitPulse *= 1f - smoothing(seconds, 0.12f)
+        dropPulse *= 1f - smoothing(seconds, 4f)
+        // A drop reversal eases through zero instead of snapping.
+        smoothedDirection += ((if (adaptive) direction else 1) - smoothedDirection) *
+            smoothing(seconds, 0.15f)
 
-        val effectiveHz = speedHz * (1f + BEAT_BOOST * smoothedBeat) * speedMultiplier
-        phase = (phase + TWO_PI * effectiveHz * seconds) % TWO_PI
+        // Placement weights always sum to 1, so switching is a crossfade.
+        val selected = placement.ordinal
+        val fade = smoothing(seconds, 0.25f)
+        for (i in weights.indices) weights[i] += ((if (i == selected) 1f else 0f) - weights[i]) * fade
+        val orbit = weights[Placement.ORBIT_360.ordinal]
+        val front = weights[Placement.FORWARD.ordinal]
+        val back = weights[Placement.BACKWARD.ordinal]
+        val middle = weights[Placement.MIDDLE_TO_BOTH_SIDES.ordinal]
 
-        // Pan depth: slightly narrower in calm passages.
-        val targetDepth = when {
-            activeMode == Mode.OFF -> 0f
-            adaptive -> depth * (CALM_DEPTH_SCALE + (1f - CALM_DEPTH_SCALE) * energy)
+        val holdTarget = if (speechDetected) 1f else 0f
+        speechHold += (holdTarget - speechHold) *
+            smoothing(seconds, if (holdTarget > speechHold) 0.5f else 0.1f)
+        val hold = speechHold * back
+
+        val surge = if (adaptive) 0.75f + 1.4f * hitPulse else 1f
+        val hz = speedHz * surge * speedMultiplier * (1f - hold)
+        phase += TWO_PI * hz * smoothedDirection * seconds
+        // While holding, settle the sweep on centre so that release starts from there.
+        val centre = (phase / PI).roundToInt() * PI
+        phase += (centre - phase) * hold * smoothing(seconds, 0.8f)
+        phase = (phase % TWO_PI + TWO_PI) % TWO_PI
+
+        val targetAmount = when {
+            activeMode == Mode.OFF -> amount
+            adaptive -> depth * (0.7f + 0.3f * drive)
             else -> depth
         }
-        val depthTau = if (targetDepth > smoothedDepth) DEPTH_ATTACK_S else DEPTH_RELEASE_S
-        smoothedDepth += (targetDepth - smoothedDepth) * smoothing(seconds, depthTau)
+        amount += (targetAmount - amount) * smoothing(seconds, 0.4f)
+        blend += ((if (activeMode == Mode.OFF) 0f else 1f) - blend) * smoothing(seconds, 0.25f)
+        cueAmount += ((if (spatialCues) 1f else 0f) - cueAmount) * smoothing(seconds, 0.3f)
 
-        cueAmount += ((if (spatialCues) 1f else 0f) - cueAmount) * smoothing(seconds, CUE_SMOOTH_S)
-        aimRamps(frames)
+        // Direction of the source: x is left/right, z is front/back.
+        val swing = sin(phase)
+        val frontAngle = (PI / 2) * swing
+        val backAngle = PI + (PI / 2) * swing * (1f - speechHold)
+        val x = orbit * sin(phase) + front * sin(frontAngle) + back * sin(backAngle)
+        val z = orbit * cos(phase) + front * cos(frontAngle) + back * cos(backAngle) + middle
+        val position = x.toFloat().coerceIn(-1f, 1f)
+        // BACKWARD keeps some rear shading even at the ends of its arc.
+        val behind = orbit * max(0f, -cos(phase).toFloat()) +
+            back * (0.35f + 0.65f * max(0f, -cos(backAngle).toFloat()))
 
-        var bassPeak = 0f
-        repeat(frames) {
-            val left = input.getShort().toFloat()
-            val right = input.getShort().toFloat()
-            val mid = (left + right) * 0.5f
-            val side = (left - right) * 0.5f
+        // Breathing: 0 -> widest -> 0 once per cycle.
+        val breath = 0.5f - 0.5f * cos(phase).toFloat()
+        val spread = middle * amount * (0.7f + 0.3f * drive) * breath
+        val sideMix = 0.85f * spread
+        val norm = 1f / sqrt(1f + sideMix * sideMix)
 
-            lowPass += lowPassCoeff * (mid - lowPass)
-            bassPeak = max(bassPeak, abs(lowPass) / 32768f)
-            // Both channels feed the loudness meter, so out-of-phase material still counts.
-            windowSum += (left.toDouble() * left + right.toDouble() * right) / (2.0 * 32768 * 32768)
-            if (++windowFrames >= windowSize) analyzeWindow()
-
-            // Bass stays centred, the rest of the mid orbits, and some stereo width survives.
-            val bass = lowPass * bassGain.next()
-            val high = mid - lowPass
-            val width = side * sideGain.next()
-            var outLeft = bass + high * leftGain.next() + width
-            var outRight = bass + high * rightGain.next() - width
-
-            // Soften the far ear, and both ears when the source is behind.
-            leftShadeState += shadeCoeff * (outLeft - leftShadeState)
-            rightShadeState += shadeCoeff * (outRight - rightShadeState)
-            outLeft += leftShade.next() * (leftShadeState - outLeft)
-            outRight += rightShade.next() * (rightShadeState - outRight)
-
-            // The far ear also hears it slightly later.
-            leftRing[ringIndex] = outLeft
-            rightRing[ringIndex] = outRight
-            output.putShort(clamp(delayed(leftRing, leftDelay.next())))
-            output.putShort(clamp(delayed(rightRing, rightDelay.next())))
-            ringIndex = (ringIndex + 1) and RING_MASK
-        }
-
-        detectBeat(bassPeak, seconds)
-        publishedAngle = phase.toFloat()
-        publishedSpeedHz = effectiveHz
-    }
-
-    private fun aimRamps(frames: Int) {
-        val d = smoothedDepth
-        val position = sin(phase).toFloat() // -1 left, +1 right
-        val behind = max(0f, -cos(phase).toFloat())
-
-        // Equal-power pan. alpha stays in 0..π, so neither gain ever turns negative.
-        val alpha = (PI / 2) * (1.0 + position)
-        val panLeft = SQRT_2 * cos(alpha / 2).toFloat()
-        val panRight = SQRT_2 * sin(alpha / 2).toFloat()
-        // Headroom for the loudest pan position.
-        val headroom = 1f / (1f + d * (SQRT_2 - 1f))
-
-        bassGain.aim(headroom, frames)
-        leftGain.aim(headroom * (1f - d + d * panLeft), frames)
-        rightGain.aim(headroom * (1f - d + d * panRight), frames)
-        sideGain.aim(headroom * (1f - SIDE_REDUCTION * d), frames)
-
-        val cues = d * cueAmount
         val farLeft = max(0f, position)
         val farRight = max(0f, -position)
-        val maxDelay = min(ITD_S * sampleRate, (RING_SIZE - 2).toFloat())
+        val alpha = (PI / 2) * (1.0 + position)
+        val panning = 1f - middle
+        val headroom = 1f / (1f + amount * 0.414f * panning)
+        val distance = headroom * (1f - 0.25f * amount * behind * (1f - 0.5f * hold))
+        val cues = amount * cueAmount
+        val rearShade = REAR_SHADE * (1f - 0.5f * hold)
+        val maxDelay = min(ITD_S * sampleRate, (ITD_SIZE - 2).toFloat())
+        val wet = cues * (0.16f + 0.16f * behind) * panning * (1f - 0.5f * hold)
+
+        blendRamp.aim(blend, frames)
+        leftGain.aim(
+            distance * norm * (1f - amount + amount * 1.414f * cos(alpha / 2).toFloat()), frames,
+        )
+        rightGain.aim(
+            distance * norm * (1f - amount + amount * 1.414f * sin(alpha / 2).toFloat()), frames,
+        )
+        spreadGain.aim(distance * norm * sideMix, frames)
+        bassGain.aim(headroom, frames)
+        sideGain.aim(
+            headroom * (panning * (1f - 0.5f * amount) + middle * (1f + 0.7f * spread)), frames,
+        )
         leftDelay.aim(cues * maxDelay * farLeft, frames)
         rightDelay.aim(cues * maxDelay * farRight, frames)
-        leftShade.aim(cues * (HEAD_SHADE * farLeft + REAR_SHADE * behind), frames)
-        rightShade.aim(cues * (HEAD_SHADE * farRight + REAR_SHADE * behind), frames)
+        leftShade.aim(min(0.85f, cues * (HEAD_SHADE * farLeft + rearShade * behind)), frames)
+        rightShade.aim(min(0.85f, cues * (HEAD_SHADE * farRight + rearShade * behind)), frames)
+        // Reflections are stronger on the side opposite the source.
+        roomLeft.aim(wet * (1f + 0.5f * position), frames)
+        roomRight.aim(wet * (1f - 0.5f * position), frames)
+
+        val angle = atan2(x, z)
+        publishedAngle = (if (angle < 0) angle + TWO_PI else angle).toFloat()
+        publishedSpeedHz = hz
+        publishedBpm = bpm
+        publishedHold = hold
+        publishedSpread = spread
     }
 
-    /** Linearly interpolated read, [delay] samples behind the newest one. */
+    private fun render(input: ByteBuffer, output: ByteBuffer, frames: Int) {
+        effectDirty = true
+        val mask = room.size - 1
+        repeat(frames) {
+            val rawLeft = input.getShort().toFloat()
+            val rawRight = input.getShort().toFloat()
+            val mid = (rawLeft + rawRight) * 0.5f
+            val side = (rawLeft - rawRight) * 0.5f
+
+            // 150 Hz crossover, 12 dB/octave, whose two bands add back to the input exactly.
+            low1 += subCoeff * (mid - low1)
+            low2 += subCoeff * (low1 - low2)
+            low3 += subCoeff * (low2 - low3)
+            val low = 3f * low2 - 2f * low3
+            val moving = mid - low
+            analyze(rawLeft, rawRight, mid, low)
+
+            // Early reflections and a short damped tail place the sound outside the head.
+            room[roomIndex] = moving
+            val echo = tail[(roomIndex - tapTail) and mask]
+            tailDamp += 0.4f * (echo - tailDamp)
+            tail[roomIndex] = moving * 0.5f + tailDamp * 0.45f
+            val reflectLeft = room[(roomIndex - tapA) and mask] * 0.6f +
+                room[(roomIndex - tapC) and mask] * 0.3f + tail[(roomIndex - tapD) and mask] * 0.35f
+            val reflectRight = room[(roomIndex - tapB) and mask] * 0.6f +
+                room[(roomIndex - tapD) and mask] * 0.3f + tail[(roomIndex - tapE) and mask] * 0.35f
+            roomIndex = (roomIndex + 1) and mask
+
+            // Micro-Haas spread: added to one ear and subtracted from the other, so that
+            // it cancels in a mono downmix and leaves the centre signal intact.
+            val spread = room[(roomIndex - 1 - tapSpread) and mask] * spreadGain.next()
+            var left = moving * leftGain.next() + spread
+            var right = moving * rightGain.next() - spread
+            shadeLeft += shadeCoeff * (left - shadeLeft)
+            shadeRight += shadeCoeff * (right - shadeRight)
+            left += leftShade.next() * (shadeLeft - left)
+            right += rightShade.next() * (shadeRight - right)
+            itdLeft[itdIndex] = left
+            itdRight[itdIndex] = right
+            left = delayed(itdLeft, leftDelay.next())
+            right = delayed(itdRight, rightDelay.next())
+            itdIndex = (itdIndex + 1) and (ITD_SIZE - 1)
+
+            val centre = low * bassGain.next()
+            val width = side * sideGain.next()
+            left += centre + width + reflectLeft * roomLeft.next()
+            right += centre - width + reflectRight * roomRight.next()
+
+            // Fades between untouched audio and the effect when toggled.
+            val mix = blendRamp.next()
+            left = rawLeft + mix * (left - rawLeft)
+            right = rawRight + mix * (right - rawRight)
+
+            // Linked peak limiter: prevents overs without shifting the stereo position.
+            val peak = max(abs(left), abs(right))
+            limiter += (1f - limiter) * limiterRelease
+            if (peak * limiter > CEILING) limiter = CEILING / peak
+            output.putShort(toShort(left * limiter))
+            output.putShort(toShort(right * limiter))
+        }
+    }
+
+    private var tapA = 1
+    private var tapB = 1
+    private var tapC = 1
+    private var tapD = 1
+    private var tapE = 1
+    private var tapTail = 1
+    private var tapSpread = 1
+
     private fun delayed(ring: FloatArray, delay: Float): Float {
         val whole = delay.toInt()
-        val newer = ring[(ringIndex - whole) and RING_MASK]
-        val older = ring[(ringIndex - whole - 1) and RING_MASK]
+        val newer = ring[(itdIndex - whole) and (ITD_SIZE - 1)]
+        val older = ring[(itdIndex - whole - 1) and (ITD_SIZE - 1)]
         return newer + (delay - whole) * (older - newer)
     }
 
-    /** Scores the last window against this song's rolling loudness baseline. */
-    private fun analyzeWindow() {
-        val rms = sqrt(windowSum / windowFrames).toFloat()
-        val seconds = windowFrames.toFloat() / sampleRate
-        windowSum = 0.0
-        windowFrames = 0
+    private fun analyze(left: Float, right: Float, mid: Float, low: Float) {
+        sub1 += kickCoeff * (mid - sub1)
+        sub2 += kickCoeff * (sub1 - sub2)
+        sub3 += kickCoeff * (sub2 - sub3)
+        voiceFloor += voiceFloorCoeff * (mid - voiceFloor)
+        voiceBand += voiceTopCoeff * (mid - voiceFloor - voiceBand)
+        subSum += sub3 * sub3
+        voiceSum += voiceBand * voiceBand
+        presenceLow += highCoeff * (mid - presenceLow)
+        val presence = mid - presenceLow
+        fullSum += (left * left + right * right) * 0.5f
+        lowSum += low * low
+        highSum += presence * presence
+        if (++hopFrames < hopSize) return
 
-        if (rms < SILENCE_RMS) {
-            energy = 0f // Silence must not drag the baseline down.
-            return
+        val scale = 1f / (hopSize * 32768f * 32768f)
+        val full = decibels(fullSum * scale)
+        lowEnvelope += (lowSum * scale - lowEnvelope) * 0.45f
+        highEnvelope += (highSum * scale - highEnvelope) * 0.45f
+        detectSpeech(full, decibels(subSum * scale), decibels(voiceSum * scale))
+        fullSum = 0f
+        lowSum = 0f
+        highSum = 0f
+        subSum = 0f
+        voiceSum = 0f
+        hopFrames = 0
+
+        // Onset strength: rises in bass (kicks) and presence (snare, cowbell).
+        val lowDb = decibels(lowEnvelope)
+        val highDb = decibels(highEnvelope)
+        val onset = max(0f, lowDb - previousLowDb) + 0.7f * max(0f, highDb - previousHighDb)
+        previousLowDb = lowDb
+        previousHighDb = highDb
+        detectHit(onset)
+        trackIntensity(full, lowDb)
+
+        onsets[onsetIndex] = onset
+        onsetIndex = (onsetIndex + 1) % HISTORY
+        onsetCount = min(onsetCount + 1, HISTORY)
+        if (++hopsSinceTempo >= HISTORY / 8 && onsetCount >= HISTORY / 2) {
+            hopsSinceTempo = 0
+            estimateTempo()
         }
-        // Start from a floored guess so that a quiet intro reads as quiet.
-        if (baselineRms == 0f) {
-            baselineRms = max(rms, INITIAL_BASELINE_RMS)
-            baselineAge = BASELINE_PRIOR_S
-        }
-
-        val relativeDb = 20f * log10(rms / baselineRms)
-        val relative = ((relativeDb - LOW_DB) / (HIGH_DB - LOW_DB)).coerceIn(0f, 1f)
-        val absolute = ((20f * log10(rms) - QUIET_DBFS) / (FULL_DBFS - QUIET_DBFS)).coerceIn(0f, 1f)
-        energy = relative * relative * (3f - 2f * relative) * absolute
-
-        // Learn the song's level quickly at first, then settle into a slow average.
-        baselineAge += seconds
-        val rate = max(seconds / baselineAge, smoothing(seconds, BASELINE_S))
-        baselineRms += (rms - baselineRms) * rate
     }
 
-    private fun detectBeat(peak: Float, seconds: Float) {
-        val tau = if (peak > bassEnvelope) BASS_ATTACK_S else BASS_RELEASE_S
-        bassEnvelope += (peak - bassEnvelope) * smoothing(seconds, tau)
-        secondsSinceBeat += seconds
-
-        if (secondsSinceBeat >= BEAT_HOLD_S &&
-            bassEnvelope > BASS_FLOOR &&
-            bassEnvelope > bassAverage * BEAT_RATIO
-        ) {
-            beatPulse = 1f
-            secondsSinceBeat = 0f
+    private fun detectHit(onset: Float) {
+        sinceHit += hopSeconds
+        if (sinceHit > 0.22f && onset > 1.2f && onset > onsetMean + 1.8f * onsetDeviation) {
+            hitPulse = 1f
+            sinceHit = 0f
         }
-        bassAverage += (bassEnvelope - bassAverage) * smoothing(seconds, BASS_AVERAGE_S)
+        onsetMean += (onset - onsetMean) * 0.012f
+        onsetDeviation += (abs(onset - onsetMean) - onsetDeviation) * 0.012f
+    }
+
+    /** Speech or a bare vocal: voice band dominant and steady, with no kick or sub-bass. */
+    private fun detectSpeech(fullDb: Float, subDb: Float, voiceDb: Float) {
+        val rise = subDb - previousSubDb
+        previousSubDb = subDb
+        if (fullDb <= GATE_DB + 10f) {
+            // Ride through pauses between sentences, but not through long silence.
+            pauseSeconds += hopSeconds
+            if (pauseSeconds > 1.5f) {
+                speechEvidence = 0f
+                speechDetected = false
+            }
+            return
+        }
+        pauseSeconds = 0f
+        if (voiceLongDb <= GATE_DB) {
+            voiceShortDb = voiceDb
+            voiceLongDb = voiceDb
+        }
+        voiceShortDb += (voiceDb - voiceShortDb) * smoothing(hopSeconds, 0.4f)
+        voiceLongDb += (voiceDb - voiceLongDb) * smoothing(hopSeconds, 2f)
+
+        // The level check stops the dB floor from reading as sub-bass in quiet gaps.
+        val hasSub = subDb > GATE_DB + 4f && subDb - fullDb > -12f
+        val speechLike = !hasSub && voiceDb - fullDb > -7f && abs(voiceShortDb - voiceLongDb) < 7f
+        speechEvidence = when {
+            hasSub && rise > 3f -> 0f // a kick releases the hold at once
+            speechLike -> min(2.2f, speechEvidence + hopSeconds)
+            else -> max(0f, speechEvidence - 1.5f * hopSeconds)
+        }
+        if (speechEvidence >= 1.7f) speechDetected = true
+        if (speechEvidence < 1f) speechDetected = false
+    }
+
+    /** Scores loudness and bass against the range this song has actually used. */
+    private fun trackIntensity(fullDb: Float, lowDb: Float) {
+        loudDb += (fullDb - loudDb) * smoothing(hopSeconds, 0.4f)
+        bassDb += (lowDb - bassDb) * smoothing(hopSeconds, 0.4f)
+        if (fullDb <= GATE_DB + 1f) {
+            intensity = 0f
+        } else {
+            heardSeconds += hopSeconds
+            val absolute = ((loudDb + 30f) / 20f).coerceIn(0f, 1f)
+            val score = if (heardSeconds < 1f) 0.4f else
+                0.45f * loudness.score(loudDb, hopSeconds) +
+                    0.45f * bass.score(bassDb, hopSeconds) + 0.1f * absolute
+            intensity += (score - intensity) * smoothing(hopSeconds, 0.6f)
+        }
+
+        // Hysteresis keeps the orbit from flickering between speeds.
+        beatsPerTurn = when {
+            intensity > 0.72f -> 4
+            intensity < 0.3f -> 16
+            intensity in 0.36f..0.66f -> 8
+            else -> beatsPerTurn
+        }
+
+        // A drop is bass returning well above what the last few seconds held.
+        sinceDrop += hopSeconds
+        if (heardSeconds > 4f && sinceDrop > 8f && bassDb > GATE_DB + 20f && bassDb - bassHistoryDb > 9f) {
+            direction = -direction
+            dropPulse = 1f
+            sinceDrop = 0f
+        }
+        bassHistoryDb += (bassDb - bassHistoryDb) * smoothing(hopSeconds, 3f)
+    }
+
+    /** Autocorrelation of the last 8 s of onsets, searched over 70..180 BPM. */
+    private fun estimateTempo() {
+        var mean = 0f
+        for (i in 0 until onsetCount) {
+            ordered[i] = onsets[(onsetIndex - onsetCount + i + HISTORY) % HISTORY]
+            mean += ordered[i]
+        }
+        mean /= onsetCount
+        var energy = 0f
+        for (i in 0 until onsetCount) {
+            ordered[i] -= mean
+            energy += ordered[i] * ordered[i]
+        }
+        if (energy <= 0f) return
+        energy /= onsetCount
+
+        fun correlation(lag: Int): Float {
+            var sum = 0f
+            for (i in lag until onsetCount) sum += ordered[i] * ordered[i - lag]
+            return sum / (onsetCount - lag)
+        }
+
+        val hopRate = 1f / hopSeconds
+        var bestLag = 0
+        var bestScore = 0f
+        for (lag in (hopRate * 60f / 180f).toInt()..(hopRate * 60f / 70f).toInt()) {
+            val octave = ln(hopRate * 60f / lag / 130f) / ln(2f)
+            val preference = exp(-0.5f * (octave / 0.9f) * (octave / 0.9f))
+            val score = (correlation(lag) + 0.5f * correlation(lag * 2)) * preference
+            if (score > bestScore) {
+                bestScore = score
+                bestLag = lag
+            }
+        }
+        if (bestLag == 0 || correlation(bestLag) < 0.08f * energy) return
+
+        val before = correlation(bestLag - 1)
+        val peak = correlation(bestLag)
+        val after = correlation(bestLag + 1)
+        val curve = before - 2f * peak + after
+        val offset = if (curve < 0f) (0.5f * (before - after) / curve).coerceIn(-0.5f, 0.5f) else 0f
+        val estimate = hopRate * 60f / (bestLag + offset)
+
+        // Small changes glide; a new tempo has to be heard twice.
+        if (bpm > 0f && abs(estimate - bpm) < bpm * 0.06f) {
+            bpm += (estimate - bpm) * 0.3f
+        } else if (abs(estimate - candidateBpm) < estimate * 0.06f) {
+            bpm = estimate
+        }
+        candidateBpm = estimate
     }
 
     @Suppress("OVERRIDE_DEPRECATION") // Also reached through onFlush(StreamMetadata).
     override fun onFlush() {
         if (inputAudioFormat.sampleRate > 0) sampleRate = inputAudioFormat.sampleRate
-        resetState()
+        resetAll()
     }
 
     override fun onReset() {
         sampleRate = 44_100
-        resetState()
+        resetAll()
     }
 
-    private fun resetState() {
-        windowSize = max(1, (sampleRate * WINDOW_S).roundToInt())
-        lowPassCoeff = (1.0 - exp(-TWO_PI * BASS_CUTOFF_HZ / sampleRate)).toFloat()
-        shadeCoeff = (1.0 - exp(-TWO_PI * SHADE_CUTOFF_HZ / sampleRate)).toFloat()
-        analysisResetRequested = false
+    private fun resetAll() {
+        subCoeff = coefficient(150f)
+        kickCoeff = coefficient(80f)
+        voiceFloorCoeff = coefficient(300f)
+        voiceTopCoeff = coefficient(3000f)
+        highCoeff = coefficient(2000f)
+        shadeCoeff = coefficient(3200f)
+        limiterRelease = smoothing(1f / sampleRate, 0.15f)
+        hopSize = max(1, (sampleRate * 0.0116f).roundToInt())
+        hopSeconds = hopSize.toFloat() / sampleRate
+        tapA = samples(0.011f)
+        tapB = samples(0.014f)
+        tapC = samples(0.019f)
+        tapD = samples(0.027f)
+        tapE = samples(0.033f)
+        tapTail = samples(0.041f)
+        tapSpread = samples(0.009f)
+        var size = 1
+        while (size <= tapTail) size *= 2
+        if (room.size != size) {
+            room = FloatArray(size)
+            tail = FloatArray(size)
+        }
+        newTrackRequested = false
         resetAnalysis()
         resetEffect()
         phase = 0.0
-        speedHz = if (mode == Mode.FAST) FAST_HZ else SLOW_HZ
-        smoothedBeat = 0f
+        direction = 1
+        smoothedDirection = 1f
+        speedHz = if (mode == Mode.FAST) 0.32f else 0.15f
         cueAmount = if (spatialCues) 1f else 0f
         publishedAngle = 0f
         publishedSpeedHz = 0f
+        publishedBpm = 0f
+        publishedHold = 0f
+        publishedSpread = 0f
+        for (i in weights.indices) weights[i] = if (i == placement.ordinal) 1f else 0f
     }
 
-    /** Returns the audio path to exact pass-through. */
     private fun resetEffect() {
-        smoothedDepth = 0f
-        bassGain.reset(1f)
-        leftGain.reset(1f)
-        rightGain.reset(1f)
-        sideGain.reset(1f)
-        leftDelay.reset(0f)
-        rightDelay.reset(0f)
-        leftShade.reset(0f)
-        rightShade.reset(0f)
-        lowPass = 0f
-        leftShadeState = 0f
-        rightShadeState = 0f
-        leftRing.fill(0f)
-        rightRing.fill(0f)
-        ringIndex = 0
+        low1 = 0f
+        low2 = 0f
+        low3 = 0f
+        speechHold = 0f
+        shadeLeft = 0f
+        shadeRight = 0f
+        tailDamp = 0f
+        itdLeft.fill(0f)
+        itdRight.fill(0f)
+        room.fill(0f)
+        tail.fill(0f)
+        itdIndex = 0
+        roomIndex = 0
+        limiter = 1f
+        amount = 0f
+        blend = 0f
+        listOf(leftGain, rightGain, bassGain, sideGain).forEach { it.reset(1f) }
+        listOf(
+            blendRamp, spreadGain, leftDelay, rightDelay,
+            leftShade, rightShade, roomLeft, roomRight,
+        ).forEach { it.reset(0f) }
+        effectDirty = false
     }
 
-    // lowPass is not cleared here: it is in the audio path, so a mid-stream reset would click.
     private fun resetAnalysis() {
-        windowSum = 0.0
-        windowFrames = 0
-        baselineRms = 0f
-        energy = 0f
-        bassEnvelope = 0f
-        bassAverage = 0f
-        beatPulse = 0f
-        secondsSinceBeat = 1f
+        sub1 = 0f
+        sub2 = 0f
+        sub3 = 0f
+        voiceFloor = 0f
+        voiceBand = 0f
+        subSum = 0f
+        voiceSum = 0f
+        previousSubDb = GATE_DB
+        voiceShortDb = GATE_DB
+        voiceLongDb = GATE_DB
+        speechEvidence = 0f
+        pauseSeconds = 0f
+        speechDetected = false
+        presenceLow = 0f
+        hopFrames = 0
+        fullSum = 0f
+        lowSum = 0f
+        highSum = 0f
+        lowEnvelope = 0f
+        highEnvelope = 0f
+        previousLowDb = GATE_DB
+        previousHighDb = GATE_DB
+        onsetIndex = 0
+        onsetCount = 0
+        hopsSinceTempo = 0
+        onsetMean = 0f
+        onsetDeviation = 0f
+        sinceHit = 1f
+        bpm = 0f
+        candidateBpm = 0f
+        loudness.reset()
+        bass.reset()
+        loudDb = GATE_DB
+        bassDb = GATE_DB
+        bassHistoryDb = GATE_DB
+        heardSeconds = 0f
+        sinceDrop = 100f
+        intensity = 0f
+        beatsPerTurn = 8
+        hitPulse = 0f
+        dropPulse = 0f
     }
 
-    /** One-pole smoothing coefficient for a step of [seconds] with time constant [tau]. */
-    private fun smoothing(seconds: Float, tau: Float): Float = 1f - exp(-seconds / tau)
+    private fun samples(seconds: Float) = max(1, (seconds * sampleRate).roundToInt())
 
-    private fun clamp(sample: Float): Short =
-        sample.roundToInt().coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt()).toShort()
+    private fun coefficient(hz: Float) = (1.0 - exp(-TWO_PI * hz / sampleRate)).toFloat()
 
-    private class Ramp(private var value: Float) {
+    private fun smoothing(seconds: Float, tau: Float) = 1f - exp(-seconds / tau)
+
+    private fun decibels(power: Float) = max(GATE_DB, 10f * log10(power + 1e-12f))
+
+    private fun toShort(sample: Float) = sample.roundToInt().coerceIn(-32768, 32767).toShort()
+
+    /** Floor and ceiling of a level over the song. A steady song scores 0.5. */
+    private class Range {
+        private var floor = 0f
+        private var ceiling = 0f
+        private var empty = true
+
+        fun score(db: Float, seconds: Float): Float {
+            if (empty) {
+                floor = db
+                ceiling = db
+                empty = false
+            }
+            val relax = 1f - exp(-seconds / 45f)
+            floor = if (db < floor) db else floor + (db - floor) * relax
+            ceiling = if (db > ceiling) db else ceiling + (db - ceiling) * relax
+            val span = max(ceiling - floor, 8f)
+            return (0.5f + (db - (floor + ceiling) * 0.5f) / span).coerceIn(0f, 1f)
+        }
+
+        fun reset() {
+            empty = true
+        }
+    }
+
+    /** Per-sample ramp between control updates, to avoid zipper noise. */
+    private class Ramp {
+        private var value = 0f
         private var step = 0f
 
         fun aim(target: Float, frames: Int) {
@@ -383,52 +754,14 @@ class AdaptiveEightDAudioProcessor : BaseAudioProcessor() {
     }
 
     private companion object {
-        const val BYTES_PER_FRAME = 4
-        const val CONTROL_FRAMES = 32
         const val TWO_PI = 2.0 * PI
-        const val SQRT_2 = 1.41421356f
-
-        const val DEFAULT_DEPTH = 0.75f
-        const val SILENT_DEPTH = 0.001f
-        const val CALM_DEPTH_SCALE = 0.85f
-        const val DEPTH_ATTACK_S = 0.3f
-        const val DEPTH_RELEASE_S = 0.6f
-
-        const val CALM_HZ = 0.065f
-        const val INTENSE_HZ = 0.38f
-        const val SLOW_HZ = 0.07f
-        const val FAST_HZ = 0.32f
-        const val SPEED_ATTACK_S = 0.8f
-        const val SPEED_RELEASE_S = 2.5f
-
-        const val WINDOW_S = 0.075f
-        const val BASELINE_S = 15f
-        const val BASELINE_PRIOR_S = 2f
-        const val INITIAL_BASELINE_RMS = 0.08f // about -22 dBFS
-        const val SILENCE_RMS = 0.002f // about -54 dBFS
-        const val LOW_DB = -3f
-        const val HIGH_DB = 4f
-        const val QUIET_DBFS = -42f
-        const val FULL_DBFS = -24f
-
-        const val SIDE_REDUCTION = 0.5f
+        const val CONTROL_FRAMES = 32
+        const val ITD_SIZE = 256
+        const val HISTORY = 688 // about 8 s of hops
+        const val GATE_DB = -66f
         const val ITD_S = 0.0006f
-        const val HEAD_SHADE = 0.5f
-        const val REAR_SHADE = 0.35f
-        const val SHADE_CUTOFF_HZ = 3200.0
-        const val CUE_SMOOTH_S = 0.3f
-        const val RING_SIZE = 256 // enough for ITD_S up to 384 kHz
-        const val RING_MASK = RING_SIZE - 1
-
-        const val BASS_CUTOFF_HZ = 150.0
-        const val BASS_ATTACK_S = 0.005f
-        const val BASS_RELEASE_S = 0.15f
-        const val BASS_AVERAGE_S = 1.2f
-        const val BASS_FLOOR = 0.02f
-        const val BEAT_RATIO = 1.5f
-        const val BEAT_HOLD_S = 0.22f
-        const val BEAT_DECAY_S = 0.25f
-        const val BEAT_SMOOTH_S = 0.04f
-        const val BEAT_BOOST = 0.18f
+        const val HEAD_SHADE = 0.55f
+        const val REAR_SHADE = 0.75f
+        const val CEILING = 32_600f
     }
 }
