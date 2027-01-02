@@ -30,7 +30,7 @@ jobs:
 
       - name: Build Debug APK
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: gradle assembleArm64Debug --no-daemon --stacktrace
 
       - name: Upload Debug APK
         if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
@@ -60,7 +60,7 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --no-configuration-cache --stacktrace
+        run: gradle assembleArm64Release --no-daemon --no-configuration-cache --stacktrace
 
       - name: Delete signing keystore
         if: always()
