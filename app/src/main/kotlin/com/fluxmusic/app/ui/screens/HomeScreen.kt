@@ -376,6 +376,12 @@ fun HomeScreen(
                 }
 
                 recentlyPlayed?.takeIf { it.isNotEmpty() }?.let { recentSongs ->
+                    item(key = "home_keep_listening_title") {
+                        NavigationTitle(
+                            title = stringResource(R.string.keep_listening),
+                            modifier = Modifier.animateItem()
+                        )
+                    }
                     item(key = "home_recently_played") {
                         Column(
                             modifier = Modifier
@@ -480,27 +486,7 @@ fun HomeScreen(
                 }
             }
 
-            keepListening?.takeIf { it.isNotEmpty() }?.let { items ->
-                item {
-                    NavigationTitle(
-                        title = stringResource(R.string.keep_listening),
-                        modifier = Modifier.animateItem()
-                    )
-                }
 
-                item {
-                    KeepListeningSection(
-                        keepListening = items,
-                        mediaMetadata = mediaMetadata,
-                        isPlaying = isPlaying,
-                        navController = navController,
-                        playerConnection = playerConnection,
-                        menuState = menuState,
-                        haptic = haptic,
-                        scope = scope
-                    )
-                }
-            }
 
             AccountPlaylistsContainer(
                 viewModel = viewModel,

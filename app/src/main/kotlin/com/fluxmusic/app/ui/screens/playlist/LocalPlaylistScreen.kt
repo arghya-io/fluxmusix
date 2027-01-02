@@ -325,10 +325,7 @@ fun LocalPlaylistScreen(
             onDismiss = { showRemoveDownloadDialog = false },
             content = {
                 Text(
-                    text = stringResource(
-                        R.string.remove_download_playlist_confirm,
-                        playlist?.playlist!!.name
-                    ),
+                    text = "Delete all downloads?",
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(horizontal = 18.dp),
                 )
@@ -337,7 +334,7 @@ fun LocalPlaylistScreen(
                 TextButton(
                     onClick = { showRemoveDownloadDialog = false },
                 ) {
-                    Text(text = stringResource(android.R.string.cancel))
+                    Text(text = "No")
                 }
 
                 TextButton(
@@ -358,7 +355,7 @@ fun LocalPlaylistScreen(
                         }
                     }
                 ) {
-                    Text(text = stringResource(android.R.string.ok))
+                    Text(text = "Yes")
                 }
             },
         )

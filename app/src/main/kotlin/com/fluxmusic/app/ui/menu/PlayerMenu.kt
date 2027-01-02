@@ -408,6 +408,52 @@ fun PlayerMenu(
             bottom = 8.dp + WindowInsets.systemBars.asPaddingValues().calculateBottomPadding(),
         ),
     ) {
+        item {
+            val isEightDEnabled by playerConnection.isEightDEnabled.collectAsState()
+            ListItem(
+                headlineContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(text = "8D Spatial Audio")
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                        ) {
+                            Text(
+                                text = "BETA",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                },
+                leadingContent = {
+                    Icon(
+                        painter = painterResource(R.drawable.waves),
+                        contentDescription = null,
+                    )
+                },
+                trailingContent = {
+                    Switch(
+                        checked = isEightDEnabled,
+                        onCheckedChange = { enabled ->
+                            playerConnection.setEightDEnabled(enabled)
+                            if (enabled) onDismiss()
+                        },
+                    )
+                },
+                modifier = Modifier.clickable {
+                    val next = !isEightDEnabled
+                    playerConnection.setEightDEnabled(next)
+                    if (next) onDismiss()
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
+        }
         onShowLyrics?.let { open ->
             item { MenuRow(R.drawable.lyrics, "Lyrics") { onDismiss(); open() } }
         }

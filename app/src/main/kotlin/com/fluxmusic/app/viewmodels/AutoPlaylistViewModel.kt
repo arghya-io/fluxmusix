@@ -105,7 +105,7 @@ constructor(
     val downloadedPlaylists =
         if (playlist == "downloaded") {
             combine(
-                database.playlistsByCreateDateAsc(),
+                database.allPlaylistsWithSongCount(),
                 downloadUtil.downloads
             ) { playlists, downloads ->
                 playlists.filter { pl ->

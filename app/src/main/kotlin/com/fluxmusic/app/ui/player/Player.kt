@@ -37,6 +37,23 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import com.fluxmusic.app.utils.AudioOutputHelper
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.AnimatedVisibility
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
@@ -2181,15 +2198,221 @@ private fun SpotifyPlayerContent(
                 )
             }
         }
+
+    // Animated 8D Spatial Audio earphones recommendation overlay (triggered on OFF -> ON)
+    val isEightDEnabled by playerConnection.isEightDEnabled.collectAsState()
+    var prevEightDState by remember { mutableStateOf(isEightDEnabled) }
+    var showEightDOverlay by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isEightDEnabled) {
+        if (isEightDEnabled && !prevEightDState) {
+            showEightDOverlay = true
+        }
+        prevEightDState = isEightDEnabled
     }
 
-    // Connect / Audio Output Bottom Sheet with working AudioManager.STREAM_MUSIC Volume Slider
+    LaunchedEffect(showEightDOverlay) {
+        if (showEightDOverlay) {
+            delay(3200L)
+            showEightDOverlay = false
+        }
+    }
+
+    // Keep 8D spatial cues automatically tuned to current audio output (headphones vs speaker)
+    val playerAudioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
+    DisposableEffect(playerAudioManager) {
+        val syncCues = {
+            val devices = AudioOutputHelper.listOutputDevices(context, playerAudioManager)
+            val active = devices.firstOrNull { it.isActive }
+            playerConnection.setEightDSpatialCues(active?.kind != AudioOutputHelper.OutputKind.SPEAKER)
+        }
+        syncCues()
+        val cb = object : android.media.AudioDeviceCallback() {
+            override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) { syncCues() }
+            override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) { syncCues() }
+        }
+        playerAudioManager.registerAudioDeviceCallback(cb, android.os.Handler(android.os.Looper.getMainLooper()))
+        onDispose {
+            runCatching { playerAudioManager.unregisterAudioDeviceCallback(cb) }
+        }
+    }
+
+    AnimatedVisibility(
+        visible = showEightDOverlay,
+        enter = fadeIn(tween(260)) + scaleIn(
+            initialScale = 0.86f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            )
+        ),
+        exit = fadeOut(tween(300)) + scaleOut(targetScale = 0.94f, animationSpec = tween(260)),
+        modifier = Modifier.fillMaxSize()
+    ) {
+        val infiniteTransition = rememberInfiniteTransition(label = "eightD_overlay")
+        val glowAlpha by infiniteTransition.animateFloat(
+            initialValue = 0.35f,
+            targetValue = 0.75f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1100, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "eightD_glow"
+        )
+        val tiltAngle by animateFloatAsState(
+            targetValue = if (showEightDOverlay) -1.8f else -6f,
+            animationSpec = spring(
+                dampingRatio = Spring.DampingRatioMediumBouncy,
+                stiffness = Spring.StiffnessLow
+            ),
+            label = "eightD_tilt"
+        )
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.62f))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = { showEightDOverlay = false }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(28.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.primary.copy(alpha = glowAlpha),
+                            MaterialTheme.colorScheme.tertiary.copy(alpha = glowAlpha * 0.8f),
+                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
+                        )
+                    )
+                ),
+                shadowElevation = 24.dp,
+                modifier = Modifier
+                    .padding(horizontal = 28.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer {
+                        rotationZ = tiltAngle
+                    }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                                    Color.Transparent
+                                )
+                            )
+                        )
+                        .padding(horizontal = 26.dp, vertical = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.waves),
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(22.dp)
+                        )
+                        Text(
+                            text = "8D SPATIAL AUDIO",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                            letterSpacing = 2.sp,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer
+                        ) {
+                            Text(
+                                text = "BETA",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "We recommend using earphones while using this feature",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 30.sp
+                    )
+
+                    Text(
+                        text = "Dynamic spatial orbit adapts live to every beat and drop",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        }
+    }
+
+    }
+
+    // Connect / Audio Output Bottom Sheet with dynamic AudioManager output detection & in-app switching
     if (showConnectSheet) {
         val audioManager = remember { context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager }
         val maxVol = remember { audioManager.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1) }
         var currentVol by remember {
             mutableFloatStateOf(audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat())
         }
+        var selectedDeviceId by remember { mutableStateOf<Int?>(null) }
+        var btPermVersion by remember { mutableIntStateOf(0) }
+        var outputDevices by remember {
+            mutableStateOf(AudioOutputHelper.listOutputDevices(context, audioManager, selectedDeviceId))
+        }
+
+        val btPermissionLauncher = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.RequestPermission()
+        ) {
+            btPermVersion++
+        }
+
+        LaunchedEffect(showConnectSheet, btPermVersion) {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S &&
+                !AudioOutputHelper.hasBluetoothConnectPermission(context)
+            ) {
+                runCatching { btPermissionLauncher.launch(android.Manifest.permission.BLUETOOTH_CONNECT) }
+            }
+            outputDevices = AudioOutputHelper.listOutputDevices(context, audioManager, selectedDeviceId)
+            currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
+        }
+
+        DisposableEffect(audioManager, selectedDeviceId, btPermVersion) {
+            val refresh = {
+                outputDevices = AudioOutputHelper.listOutputDevices(context, audioManager, selectedDeviceId)
+                currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
+            }
+            refresh()
+            val callback = object : android.media.AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(addedDevices: Array<out android.media.AudioDeviceInfo>?) { refresh() }
+                override fun onAudioDevicesRemoved(removedDevices: Array<out android.media.AudioDeviceInfo>?) { refresh() }
+            }
+            audioManager.registerAudioDeviceCallback(callback, android.os.Handler(android.os.Looper.getMainLooper()))
+            onDispose {
+                runCatching { audioManager.unregisterAudioDeviceCallback(callback) }
+            }
+        }
+
+        val activeDevice = outputDevices.firstOrNull { it.isActive } ?: outputDevices.firstOrNull()
 
         ModalBottomSheet(
             onDismissRequest = { showConnectSheet = false },
@@ -2209,36 +2432,123 @@ private fun SpotifyPlayerContent(
                 )
                 Spacer(modifier = Modifier.height(14.dp))
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                // Current active output highlight card
+                if (activeDevice != null) {
+                    val activeIcon = when (activeDevice.kind) {
+                        AudioOutputHelper.OutputKind.BLUETOOTH -> R.drawable.bluetooth
+                        AudioOutputHelper.OutputKind.WIRED,
+                        AudioOutputHelper.OutputKind.USB -> R.drawable.connect_devices
+                        AudioOutputHelper.OutputKind.SPEAKER -> R.drawable.volume_up
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "This phone",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = mediaMetadata.title ?: "Playing",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        Row(
+                            modifier = Modifier.padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = activeDevice.name,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${activeDevice.category} • ${mediaMetadata.title ?: "Playing"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(
+                                painter = painterResource(activeIcon),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp)
                             )
                         }
-                        Icon(
-                            painter = painterResource(R.drawable.volume_up),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(24.dp)
-                        )
+                    }
+                }
+
+                // Selectable connected output devices list (switchable inside app)
+                if (outputDevices.size > 1) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Text(
+                        text = "Select Output Device",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        outputDevices.forEach { device ->
+                            val devIcon = when (device.kind) {
+                                AudioOutputHelper.OutputKind.BLUETOOTH -> R.drawable.bluetooth
+                                AudioOutputHelper.OutputKind.WIRED,
+                                AudioOutputHelper.OutputKind.USB -> R.drawable.connect_devices
+                                AudioOutputHelper.OutputKind.SPEAKER -> R.drawable.volume_up
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (device.isActive) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainer
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        selectedDeviceId = device.id
+                                        playerConnection.setPreferredAudioOutput(device.deviceInfo)
+                                        AudioOutputHelper.selectOutputDevice(audioManager, device)
+                                        playerConnection.setEightDSpatialCues(device.kind != AudioOutputHelper.OutputKind.SPEAKER)
+                                        outputDevices = AudioOutputHelper.listOutputDevices(context, audioManager, device.id)
+                                        currentVol = audioManager.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat()
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Icon(
+                                        painter = painterResource(devIcon),
+                                        contentDescription = null,
+                                        tint = if (device.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = device.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = if (device.isActive) androidx.compose.ui.text.font.FontWeight.Bold else androidx.compose.ui.text.font.FontWeight.Medium,
+                                            color = if (device.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = device.category,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (device.isActive) {
+                                        Text(
+                                            text = "Active",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
 

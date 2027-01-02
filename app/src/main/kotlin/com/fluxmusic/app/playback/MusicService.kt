@@ -3364,6 +3364,7 @@ class MusicService :
     )
 
     crossfadeAudio?.onMediaItemTransition(mediaItem, reason)
+    eightDAudioProcessor.resetForNewTrack()
 
     val currentIndex = player.currentMediaItemIndex
     val queue = player.mediaItems.mapNotNull { it.metadata }
@@ -4268,6 +4269,35 @@ class MusicService :
         player.setOffloadEnabled(enabled)
     }
 
+    val eightDAudioProcessor = AdaptiveEightDAudioProcessor()
+    val isEightDEnabled = MutableStateFlow(false)
+
+    fun setEightDEnabled(enabled: Boolean) {
+        isEightDEnabled.value = enabled
+        if (enabled) {
+            updateAudioOffload(false)
+            eightDAudioProcessor.setMode(AdaptiveEightDAudioProcessor.Mode.AUTO_ADAPTIVE)
+            // Flush pipeline so Media3 activates the processor immediately on current track
+            val pos = player.currentPosition
+            if (pos >= 0L && player.mediaItemCount > 0) {
+                player.seekTo(pos)
+            }
+        } else {
+            eightDAudioProcessor.setMode(AdaptiveEightDAudioProcessor.Mode.OFF)
+        }
+    }
+
+    fun setEightDSpatialCues(enabled: Boolean) {
+        eightDAudioProcessor.setSpatialCues(enabled)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    fun setPreferredAudioOutput(deviceInfo: android.media.AudioDeviceInfo?) {
+        runCatching {
+            player.setPreferredAudioDevice(deviceInfo)
+        }
+    }
+
     private fun createRenderersFactory() =
         object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -4280,6 +4310,7 @@ class MusicService :
                 .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                 .setAudioProcessorChain(
                     DefaultAudioSink.DefaultAudioProcessorChain(
+                        arrayOf<androidx.media3.common.audio.AudioProcessor>(eightDAudioProcessor),
                         SilenceSkippingAudioProcessor(
                             1_500_000L,
                             0.35f,

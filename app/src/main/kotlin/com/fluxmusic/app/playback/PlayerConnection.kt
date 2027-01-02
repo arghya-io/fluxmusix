@@ -78,6 +78,19 @@ class PlayerConnection(
     val canSkipNext = MutableStateFlow(true)
 
     val error = MutableStateFlow<PlaybackException?>(null)
+    val isEightDEnabled = service.isEightDEnabled
+
+    fun setEightDEnabled(enabled: Boolean) {
+        service.setEightDEnabled(enabled)
+    }
+
+    fun setEightDSpatialCues(enabled: Boolean) {
+        service.setEightDSpatialCues(enabled)
+    }
+
+    fun setPreferredAudioOutput(deviceInfo: android.media.AudioDeviceInfo?) {
+        service.setPreferredAudioOutput(deviceInfo)
+    }
     val waitingForNetworkConnection = service.waitingForNetworkConnection
     val queueRestoreCompleted = service.queueRestoreCompleted
 

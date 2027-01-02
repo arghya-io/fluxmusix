@@ -228,10 +228,7 @@ fun YouTubePlaylistMenu(
             onDismiss = { showRemoveDownloadDialog = false },
             content = {
                 Text(
-                    text = stringResource(
-                        R.string.remove_download_playlist_confirm,
-                        playlist.title
-                    ),
+                    text = "Delete all downloads?",
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.padding(horizontal = 18.dp)
                 )
@@ -240,7 +237,7 @@ fun YouTubePlaylistMenu(
                 TextButton(
                     onClick = { showRemoveDownloadDialog = false }
                 ) {
-                    Text(text = stringResource(android.R.string.cancel))
+                    Text(text = "No")
                 }
                 TextButton(
                     onClick = {
@@ -255,7 +252,7 @@ fun YouTubePlaylistMenu(
                         }
                     }
                 ) {
-                    Text(text = stringResource(android.R.string.ok))
+                    Text(text = "Yes")
                 }
             }
         )
@@ -605,14 +602,15 @@ fun YouTubePlaylistMenu(
                     ListItem(
                         headlineContent = {
                             Text(
-                                text = stringResource(R.string.remove_download),
-                                color = MaterialTheme.colorScheme.error
+                                text = "Download complete",
+                                color = MaterialTheme.colorScheme.primary
                             )
                         },
                         leadingContent = {
                             Icon(
                                 painter = painterResource(R.drawable.offline),
                                 contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
                             )
                         },
                         modifier = Modifier.clickable {
@@ -653,6 +651,41 @@ fun YouTubePlaylistMenu(
                                                 .orEmpty()
                                         }
                                     }.also { list ->
+                                        // Persist playlist, full song/artist metadata & song map into Room so it appears in Downloaded -> Playlists
+                                        if (list.isNotEmpty()) {
+                                            withContext(Dispatchers.IO) {
+                                                database.transaction {
+                                                    val existingEntity = dbPlaylist?.playlist
+                                                    val targetPlaylistId = if (existingEntity != null) {
+                                                        existingEntity.id
+                                                    } else {
+                                                        val entity = PlaylistEntity(
+                                                            name = playlist.title,
+                                                            browseId = playlist.id,
+                                                            thumbnailUrl = playlist.thumbnail,
+                                                            isEditable = false,
+                                                            remoteSongCount = list.size,
+                                                            playEndpointParams = playlist.playEndpoint?.params,
+                                                            shuffleEndpointParams = playlist.shuffleEndpoint?.params,
+                                                            radioEndpointParams = playlist.radioEndpoint?.params,
+                                                        )
+                                                        insert(entity)
+                                                        entity.id
+                                                    }
+                                                    clearPlaylist(targetPlaylistId)
+                                                    list.map { it.toMediaMetadata() }
+                                                        .onEach(::insert)
+                                                        .mapIndexed { index, meta ->
+                                                            PlaylistSongMap(
+                                                                songId = meta.id,
+                                                                playlistId = targetPlaylistId,
+                                                                position = index,
+                                                            )
+                                                        }
+                                                        .forEach(::insert)
+                                                }
+                                            }
+                                        }
                                         com.fluxmusic.app.playback.DownloadSessionController.registerPlaylistDownload(
                                             playlist.title,
                                             list.map { it.id }
