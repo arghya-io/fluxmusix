@@ -38,6 +38,7 @@ import android.content.Context
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import com.fluxmusic.app.utils.AudioOutputHelper
+import com.fluxmusic.app.ui.component.EightDEarphonesOverlayDialog
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.BorderStroke
@@ -2217,7 +2218,7 @@ private fun SpotifyPlayerContent(
 
     LaunchedEffect(showEightDOverlay) {
         if (showEightDOverlay) {
-            delay(3200L)
+            delay(4500L)
             showEightDOverlay = false
         }
     }
@@ -2242,134 +2243,11 @@ private fun SpotifyPlayerContent(
         }
     }
 
-    AnimatedVisibility(
-        visible = showEightDOverlay,
-        enter = fadeIn(tween(260)) + scaleIn(
-            initialScale = 0.86f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            )
-        ),
-        exit = fadeOut(tween(300)) + scaleOut(targetScale = 0.94f, animationSpec = tween(260)),
-        modifier = Modifier.fillMaxSize()
-    ) {
-        val infiniteTransition = rememberInfiniteTransition(label = "eightD_overlay")
-        val glowAlpha by infiniteTransition.animateFloat(
-            initialValue = 0.35f,
-            targetValue = 0.75f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(1100, easing = FastOutSlowInEasing),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "eightD_glow"
+    if (showEightDOverlay) {
+        EightDEarphonesOverlayDialog(
+            onDismiss = { showEightDOverlay = false }
         )
-        val tiltAngle by animateFloatAsState(
-            targetValue = if (showEightDOverlay) -1.8f else -6f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            ),
-            label = "eightD_tilt"
-        )
-
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.62f))
-                .clickable(
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                    indication = null,
-                    onClick = { showEightDOverlay = false }
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Surface(
-                shape = RoundedCornerShape(28.dp),
-                color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.96f),
-                border = BorderStroke(
-                    width = 1.5.dp,
-                    brush = Brush.linearGradient(
-                        listOf(
-                            MaterialTheme.colorScheme.primary.copy(alpha = glowAlpha),
-                            MaterialTheme.colorScheme.tertiary.copy(alpha = glowAlpha * 0.8f),
-                            MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
-                        )
-                    )
-                ),
-                shadowElevation = 24.dp,
-                modifier = Modifier
-                    .padding(horizontal = 28.dp)
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        rotationZ = tiltAngle
-                    }
-            ) {
-                Column(
-                    modifier = Modifier
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                        .padding(horizontal = 26.dp, vertical = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.waves),
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(22.dp)
-                        )
-                        Text(
-                            text = "8D SPATIAL AUDIO",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
-                            letterSpacing = 2.sp,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Surface(
-                            shape = RoundedCornerShape(6.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer
-                        ) {
-                            Text(
-                                text = "BETA",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "We recommend using earphones while using this feature",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 30.sp
-                    )
-
-                    Text(
-                        text = "Dynamic spatial orbit adapts live to every beat and drop",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-        }
     }
-
     }
 
     // Connect / Audio Output Bottom Sheet with dynamic AudioManager output detection & in-app switching
