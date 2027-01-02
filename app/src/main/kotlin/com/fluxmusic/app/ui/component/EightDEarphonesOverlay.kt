@@ -1,6 +1,7 @@
 package com.fluxmusic.app.ui.component
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -41,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -80,12 +82,13 @@ import kotlin.math.hypot
 import kotlin.math.sin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 
 /**
  * Full-screen 8D Spatial Audio recommendation overlay.
- * Keeps the recommendation card fixed and centered, while hanging interactive,
- * stretchable 3D-shaded wired earphones (Verlet Y-cable physics) from the top edge.
+ * Features smooth intro & outro animations, 4-second auto-dismiss, a fixed centered card,
+ * and interactive stretchable 3D-shaded wired earphones (Verlet Y-cable physics).
  */
 @Composable
 fun EightDEarphonesOverlay(
@@ -94,8 +97,10 @@ fun EightDEarphonesOverlay(
 ) {
     if (!visible) return
 
+    var requestDismiss by remember { mutableStateOf(false) }
+
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { requestDismiss = true },
         properties = DialogProperties(
             usePlatformDefaultWidth = false,
             decorFitsSystemWindows = false,
@@ -104,7 +109,10 @@ fun EightDEarphonesOverlay(
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
 
-        OverlayContent(onDismiss)
+        OverlayContent(
+            externalDismissRequest = requestDismiss,
+            onFinishDismiss = onDismiss,
+        )
     }
 }
 
@@ -116,22 +124,80 @@ private class CableNode(var x: Float, var y: Float, vx: Float = 0f, vy: Float = 
 private data class CableEdge(val a: Int, val b: Int, val restLength: Float)
 
 @Composable
-private fun OverlayContent(onDismiss: () -> Unit) {
+private fun OverlayContent(
+    externalDismissRequest: Boolean,
+    onFinishDismiss: () -> Unit,
+) {
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
     val scrim = remember { Animatable(0f) }
     val cardAlpha = remember { Animatable(0f) }
-    val cardScale = remember { Animatable(0.90f) }
+    val cardScale = remember { Animatable(0.86f) }
+    val cardTranslateY = remember { Animatable(40f) } // in dp
+    val earphoneExitProgress = remember { Animatable(0f) } // 0 = hanging, 1 = retracted up
 
+    var isExiting by remember { mutableStateOf(false) }
+    var isUserDragging by remember { mutableStateOf(false) }
+
+    fun triggerSmoothDismiss() {
+        if (isExiting) return
+        isExiting = true
+        scope.launch {
+            val jobs = listOf(
+                launch {
+                    cardAlpha.animateTo(0f, tween(280, easing = FastOutLinearInEasing))
+                },
+                launch {
+                    cardScale.animateTo(0.88f, tween(280, easing = FastOutLinearInEasing))
+                },
+                launch {
+                    cardTranslateY.animateTo(32f, tween(280, easing = FastOutLinearInEasing))
+                },
+                launch {
+                    earphoneExitProgress.animateTo(1f, tween(320, easing = FastOutLinearInEasing))
+                },
+                launch {
+                    scrim.animateTo(0f, tween(320, easing = FastOutLinearInEasing))
+                },
+            )
+            jobs.joinAll()
+            onFinishDismiss()
+        }
+    }
+
+    LaunchedEffect(externalDismissRequest) {
+        if (externalDismissRequest) {
+            triggerSmoothDismiss()
+        }
+    }
+
+    // Smooth Intro Animation
     LaunchedEffect(Unit) {
-        launch { scrim.animateTo(1f, tween(240)) }
-        delay(90)
-        launch { cardAlpha.animateTo(1f, tween(300, easing = FastOutSlowInEasing)) }
+        launch { scrim.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
+        delay(80)
+        launch { cardAlpha.animateTo(1f, tween(340, easing = FastOutSlowInEasing)) }
+        launch {
+            cardTranslateY.animateTo(
+                0f,
+                spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessLow),
+            )
+        }
         launch {
             cardScale.animateTo(
                 1f,
-                spring(Spring.DampingRatioMediumBouncy, Spring.StiffnessLow),
+                spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
             )
         }
+    }
+
+    // Auto-dismiss smoothly after 4 seconds (waits briefly if user is actively dragging the earphones)
+    LaunchedEffect(Unit) {
+        delay(4000L)
+        while (isUserDragging) {
+            delay(200L)
+        }
+        triggerSmoothDismiss()
     }
 
     var cardBounds by remember { mutableStateOf(Rect.Zero) }
@@ -143,7 +209,7 @@ private fun OverlayContent(onDismiss: () -> Unit) {
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onDismiss,
+                onClick = { triggerSmoothDismiss() },
             ),
     ) {
         val showEarphones = maxHeight >= 580.dp
@@ -151,9 +217,9 @@ private fun OverlayContent(onDismiss: () -> Unit) {
         val heightPx = with(density) { maxHeight.toPx() }
         val dpPx = density.density
 
-        // 1. Fixed, centered recommendation card (untouched layout)
+        // 1. Fixed, centered recommendation card with smooth intro & outro transform
         RecommendationCard(
-            onDismiss = onDismiss,
+            onDismiss = { triggerSmoothDismiss() },
             modifier = Modifier
                 .align(Alignment.Center)
                 .safeDrawingPadding()
@@ -170,6 +236,7 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                     alpha = cardAlpha.value
                     scaleX = cardScale.value
                     scaleY = cardScale.value
+                    translationY = cardTranslateY.value * dpPx
                 },
         )
 
@@ -261,7 +328,6 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                             n.oldX = n.x
                             n.oldY = n.y
 
-                            // Only gently guide the two earbud tips so intermediate wires drape in a smooth catenary
                             val wireSpringX = when (idx) {
                                 10 -> (restLeftX - n.x) * 18f
                                 17 -> (restRightX - n.x) * 18f
@@ -279,7 +345,7 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                             n.y += vy + gravity * dt * dt
                         }
 
-                        // Soft bud-to-bud repulsion so earbuds bounce off each other instead of overlapping
+                        // Soft bud-to-bud repulsion
                         val lb = nodes[10]
                         val rb = nodes[17]
                         val bdx = rb.x - lb.x
@@ -297,7 +363,6 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                             }
                         }
 
-                        // Solve rope constraints (allows elastic stretching when pulled)
                         val stretchFactor = if (draggedNode >= 0) 1.35f else 1.02f
                         val iterations = if (draggedNode >= 0) 8 else 12
                         repeat(iterations) {
@@ -350,8 +415,15 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                 }
             }
 
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                // Reading SnapshotState inside DrawScope guarantees 60/120fps Canvas invalidation
+            Canvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val exit = earphoneExitProgress.value
+                        translationY = -exit * (cardTop + 120f * dpPx)
+                        alpha = 1f - exit
+                    },
+            ) {
                 if (tick < 0) return@Canvas
 
                 buildSpline(trunkPath, nodes, 0..4)
@@ -409,7 +481,6 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                                 var bestIdx = -1
                                 var bestDist = hitRadius
 
-                                // Prioritize earbud heads (stemTop + ~34dp down)
                                 for (budIdx in listOf(10, 17)) {
                                     val dHead = hypot(
                                         nodes[budIdx].x - startOffset.x,
@@ -420,7 +491,6 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                                         bestIdx = budIdx
                                     }
                                 }
-                                // Fallback: allow grabbing any cable segment or Y-splitter
                                 if (bestIdx == -1) {
                                     for (idx in 1 until nodes.size) {
                                         val d = hypot(nodes[idx].x - startOffset.x, nodes[idx].y - startOffset.y)
@@ -432,13 +502,20 @@ private fun OverlayContent(onDismiss: () -> Unit) {
                                 }
 
                                 if (bestIdx >= 0) {
+                                    isUserDragging = true
                                     draggedNode = bestIdx
                                     dragX = nodes[bestIdx].x
                                     dragY = nodes[bestIdx].y
                                 }
                             },
-                            onDragEnd = { draggedNode = -1 },
-                            onDragCancel = { draggedNode = -1 },
+                            onDragEnd = {
+                                draggedNode = -1
+                                isUserDragging = false
+                            },
+                            onDragCancel = {
+                                draggedNode = -1
+                                isUserDragging = false
+                            },
                             onDrag = { change, dragAmount ->
                                 if (draggedNode >= 0) {
                                     change.consume()
@@ -469,17 +546,13 @@ private fun buildSpline(path: Path, nodes: List<CableNode>, indices: Iterable<In
 private fun DrawScope.drawGlossyCable(path: Path, width: Float) {
     fun stroke(w: Float) = Stroke(width = w, cap = StrokeCap.Round)
 
-    // Soft ambient shadow
     translate(left = 3.5.dp.toPx(), top = 7.dp.toPx()) {
         drawPath(path, Color.Black.copy(alpha = 0.22f), style = stroke(width * 1.6f))
     }
-    // Cool shaded underside
     drawPath(path, Color(0xFFB0B8C5), style = stroke(width))
-    // Pearl-white cable body
     translate(left = -width * 0.10f, top = -width * 0.06f) {
         drawPath(path, Color(0xFFEDF1F7), style = stroke(width * 0.78f))
     }
-    // Crisp specular ridge highlight
     translate(left = -width * 0.20f, top = -width * 0.10f) {
         drawPath(path, Color.White, style = stroke(width * 0.24f))
     }
@@ -534,7 +607,6 @@ private fun DrawScope.drawInlineMic(center: Offset, angleDeg: Float) {
             size = Size(w, h),
             cornerRadius = radius,
         )
-        // Subtle button groove line
         drawLine(
             color = Color(0xFF8E99AB),
             start = Offset(center.x - 1.5.dp.toPx(), center.y),
@@ -546,8 +618,8 @@ private fun DrawScope.drawInlineMic(center: Offset, angleDeg: Float) {
 }
 
 /**
- * Draws a sleek, sculpted 3D in-ear wired earbud (glossy pearl-white stem, metallic accent ring,
- * organic teardrop acoustic body, and angled matte-silicone ear tip).
+ * Draws a sleek, sculpted 3D in-ear wired earbud with a realistic mushroom/bell-shaped
+ * soft-silicone ear tip seated flush onto the angled acoustic nozzle.
  * [side] = 1f for left earbud (tip faces right/inward), -1f for right earbud (tip faces left/inward).
  */
 private fun DrawScope.drawRealisticEarbud(
@@ -563,9 +635,9 @@ private fun DrawScope.drawRealisticEarbud(
     rotate(degrees = angleDeg, pivot = stemTop) {
         // Soft drop shadow behind entire earbud
         drawOval(
-            color = Color.Black.copy(alpha = 0.28f),
-            topLeft = Offset(bodyCenter.x - 14.dp.toPx() + 4.dp.toPx(), bodyCenter.y - 10.dp.toPx() + 8.dp.toPx()),
-            size = Size(30.dp.toPx(), 24.dp.toPx()),
+            color = Color.Black.copy(alpha = 0.26f),
+            topLeft = Offset(bodyCenter.x - 13.dp.toPx() + 4.dp.toPx(), bodyCenter.y - 9.dp.toPx() + 8.dp.toPx()),
+            size = Size(28.dp.toPx(), 22.dp.toPx()),
         )
 
         // Flexible strain-relief collar where wire meets stem
@@ -596,8 +668,8 @@ private fun DrawScope.drawRealisticEarbud(
         val stemPath = Path().apply {
             moveTo(x - 3.2.dp.toPx(), y + 8.dp.toPx())
             lineTo(x + 3.2.dp.toPx(), y + 8.dp.toPx())
-            lineTo(x + 5.2.dp.toPx(), y + stemLen + 4.dp.toPx())
-            lineTo(x - 4.2.dp.toPx(), y + stemLen + 4.dp.toPx())
+            lineTo(x + 5.0.dp.toPx(), y + stemLen + 4.dp.toPx())
+            lineTo(x - 4.0.dp.toPx(), y + stemLen + 4.dp.toPx())
             close()
         }
         drawPath(
@@ -609,44 +681,99 @@ private fun DrawScope.drawRealisticEarbud(
             ),
         )
 
-        // Angled acoustic nozzle + realistic silicone ear tip (drawn slightly behind main shell edge)
-        rotate(degrees = -26f * side, pivot = bodyCenter) {
-            val nozzleX = bodyCenter.x + side * 10.dp.toPx()
-            // Short acoustic neck
+        // Angled acoustic nozzle + realistic mushroom-dome rubber ear tip (seated cleanly into housing)
+        rotate(degrees = -20f * side, pivot = bodyCenter) {
+            val neckStart = bodyCenter.x + side * 6.5.dp.toPx()
+            val skirtX = bodyCenter.x + side * 11.5.dp.toPx()
+            val tipApexX = bodyCenter.x + side * 19.5.dp.toPx()
+
+            // Subtle recessed acoustic neck bridging housing to rubber skirt
             drawRoundRect(
-                color = Color(0xFFBCC4D1),
-                topLeft = Offset(nozzleX - 4.dp.toPx(), bodyCenter.y - 5.5.dp.toPx()),
-                size = Size(8.dp.toPx(), 11.dp.toPx()),
-                cornerRadius = CornerRadius(3.dp.toPx()),
+                brush = Brush.verticalGradient(
+                    colors = listOf(Color(0xFFDDE3EE), Color(0xFF9BA6B8)),
+                    startY = bodyCenter.y - 4.5.dp.toPx(),
+                    endY = bodyCenter.y + 4.5.dp.toPx(),
+                ),
+                topLeft = Offset(
+                    if (side > 0f) neckStart else neckStart - 6.dp.toPx(),
+                    bodyCenter.y - 4.2.dp.toPx(),
+                ),
+                size = Size(6.dp.toPx(), 8.4.dp.toPx()),
+                cornerRadius = CornerRadius(2.dp.toPx()),
             )
-            // Soft matte-pearl silicone dome tip
-            val tipCenter = Offset(bodyCenter.x + side * 16.5.dp.toPx(), bodyCenter.y)
-            val tipW = 13.5.dp.toPx()
-            val tipH = 19.5.dp.toPx()
-            drawOval(
+
+            // Sculpted bell/mushroom-shaped soft silicone rubber earcup
+            val siliconeTip = Path().apply {
+                // Start at top flange skirt near the housing
+                moveTo(skirtX, bodyCenter.y - 7.8.dp.toPx())
+                // Smooth convex dome curving outward to rounded tip apex
+                cubicTo(
+                    skirtX + side * 4.2.dp.toPx(), bodyCenter.y - 8.2.dp.toPx(),
+                    tipApexX, bodyCenter.y - 5.4.dp.toPx(),
+                    tipApexX, bodyCenter.y,
+                )
+                // Lower convex dome curving back to bottom flange skirt
+                cubicTo(
+                    tipApexX, bodyCenter.y + 5.4.dp.toPx(),
+                    skirtX + side * 4.2.dp.toPx(), bodyCenter.y + 8.2.dp.toPx(),
+                    skirtX, bodyCenter.y + 7.8.dp.toPx(),
+                )
+                // Slightly tucked inner rubber rim curving around the nozzle
+                quadraticTo(
+                    skirtX - side * 1.8.dp.toPx(), bodyCenter.y,
+                    skirtX, bodyCenter.y - 7.8.dp.toPx(),
+                )
+                close()
+            }
+
+            // Soft matte-translucent silicone shading
+            drawPath(
+                path = siliconeTip,
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        Color(0xFFF8FAFD),
-                        Color(0xFFDDE3EE),
-                        Color(0xFFA6B0C2),
+                        Color(0xFFFAFCFF),
+                        Color(0xFFE4E9F2),
+                        Color(0xFFBDC6D6),
+                        Color(0xFF98A3B6),
                     ),
-                    center = tipCenter + Offset(-2.5.dp.toPx(), -4.dp.toPx()),
-                    radius = 14.dp.toPx(),
+                    center = Offset(skirtX + side * 3.5.dp.toPx(), bodyCenter.y - 3.2.dp.toPx()),
+                    radius = 12.5.dp.toPx(),
                 ),
-                topLeft = Offset(tipCenter.x - tipW / 2f, tipCenter.y - tipH / 2f),
-                size = Size(tipW, tipH),
             )
-            // Subtle inner silicone rim shadow on far side of tip
+
+            // Soft rim outline for crisp separation against dark backgrounds
+            drawPath(
+                path = siliconeTip,
+                color = Color.White.copy(alpha = 0.25f),
+                style = Stroke(width = 0.75.dp.toPx()),
+            )
+
+            // Subtle glossy silicone highlight along top dome
             drawOval(
-                color = Color(0xFF7B8599).copy(alpha = 0.45f),
-                topLeft = Offset(tipCenter.x + side * 2.5.dp.toPx() - 2.2.dp.toPx(), tipCenter.y - 5.dp.toPx()),
-                size = Size(4.4.dp.toPx(), 10.dp.toPx()),
+                color = Color.White.copy(alpha = 0.55f),
+                topLeft = Offset(
+                    if (side > 0f) skirtX + 1.2.dp.toPx() else skirtX - 5.8.dp.toPx(),
+                    bodyCenter.y - 6.0.dp.toPx(),
+                ),
+                size = Size(4.6.dp.toPx(), 2.2.dp.toPx()),
+            )
+
+            // Tiny, refined acoustic speaker mesh opening at the very tip edge
+            val meshW = 1.9.dp.toPx()
+            val meshH = 4.2.dp.toPx()
+            drawOval(
+                color = Color(0xFF475569).copy(alpha = 0.72f),
+                topLeft = Offset(
+                    tipApexX - side * 1.2.dp.toPx() - meshW / 2f,
+                    bodyCenter.y - meshH / 2f,
+                ),
+                size = Size(meshW, meshH),
             )
         }
 
-        // Main sculpted glossy acoustic housing (smooth oval capsule — no bullseye circle!)
-        val bodyW = 22.dp.toPx()
-        val bodyH = 18.dp.toPx()
+        // Main sculpted glossy acoustic housing
+        val bodyW = 21.dp.toPx()
+        val bodyH = 17.5.dp.toPx()
         rotate(degrees = 12f * side, pivot = bodyCenter) {
             drawOval(
                 brush = Brush.radialGradient(
@@ -657,7 +784,7 @@ private fun DrawScope.drawRealisticEarbud(
                         Color(0xFF8D98AC),
                     ),
                     center = bodyCenter + Offset(-4.dp.toPx(), -5.dp.toPx()),
-                    radius = 17.dp.toPx(),
+                    radius = 16.5.dp.toPx(),
                 ),
                 topLeft = Offset(bodyCenter.x - bodyW / 2f, bodyCenter.y - bodyH / 2f),
                 size = Size(bodyW, bodyH),
@@ -666,16 +793,16 @@ private fun DrawScope.drawRealisticEarbud(
             // Crisp glossy specular crescent on upper curve
             drawOval(
                 color = Color.White.copy(alpha = 0.78f),
-                topLeft = Offset(bodyCenter.x - 6.dp.toPx(), bodyCenter.y - 6.5.dp.toPx()),
-                size = Size(9.dp.toPx(), 4.dp.toPx()),
+                topLeft = Offset(bodyCenter.x - 5.8.dp.toPx(), bodyCenter.y - 6.2.dp.toPx()),
+                size = Size(8.5.dp.toPx(), 3.8.dp.toPx()),
             )
 
-            // Tiny subtle acoustic pressure-vent slit on outer edge (realistic hardware detail)
+            // Tiny subtle acoustic pressure-vent slit on outer edge
             drawRoundRect(
                 color = Color(0xFF3E4759).copy(alpha = 0.65f),
-                topLeft = Offset(bodyCenter.x - side * 5.5.dp.toPx() - 1.2.dp.toPx(), bodyCenter.y - 1.5.dp.toPx()),
-                size = Size(2.4.dp.toPx(), 5.5.dp.toPx()),
-                cornerRadius = CornerRadius(1.2.dp.toPx()),
+                topLeft = Offset(bodyCenter.x - side * 5.2.dp.toPx() - 1.1.dp.toPx(), bodyCenter.y - 1.5.dp.toPx()),
+                size = Size(2.2.dp.toPx(), 5.2.dp.toPx()),
+                cornerRadius = CornerRadius(1.1.dp.toPx()),
             )
         }
     }

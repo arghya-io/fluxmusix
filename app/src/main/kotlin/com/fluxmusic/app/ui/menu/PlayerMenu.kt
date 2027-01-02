@@ -151,10 +151,15 @@ fun PlayerMenu(
     onShowQueue: (() -> Unit)? = null,
     onSleepTimer: (() -> Unit)? = null,
 ) {
-    mediaMetadata ?: return
     val context = LocalContext.current
     val database = LocalDatabase.current
     val playerConnection = LocalPlayerConnection.current ?: return
+    val liveMetadata by playerConnection.mediaMetadata.collectAsState()
+    val followLiveTrack = remember(mediaMetadata?.id) {
+        mediaMetadata == null || liveMetadata?.id == mediaMetadata.id
+    }
+    @Suppress("NAME_SHADOWING")
+    val mediaMetadata = (if (followLiveTrack) liveMetadata ?: mediaMetadata else mediaMetadata) ?: return
     val playerVolume = playerConnection.service.playerVolume.collectAsState()
     val activityResultLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
@@ -403,8 +408,7 @@ fun PlayerMenu(
     Spacer(modifier = Modifier.height(8.dp))
     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-    val currentMetadata by playerConnection.mediaMetadata.collectAsState()
-    val isCurrent = currentMetadata?.id == mediaMetadata.id
+    val isCurrent = liveMetadata?.id == mediaMetadata.id
     val link = "https://music.youtube.com/watch?v=${mediaMetadata.id}"
 
     LazyColumn(

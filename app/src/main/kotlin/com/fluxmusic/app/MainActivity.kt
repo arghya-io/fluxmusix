@@ -481,9 +481,9 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val notificationPermissionLauncher =
-                rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
-                    if (isGranted) {
+            val startupPermissionsLauncher =
+                rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+                    if (results[Manifest.permission.POST_NOTIFICATIONS] == true) {
                         playerConnection?.service?.refreshPlaybackNotification()
                     }
                 }
@@ -491,13 +491,26 @@ class MainActivity : ComponentActivity() {
             var hasUpdateAvailable by remember { mutableStateOf(false) }
 
             LaunchedEffect(Unit) {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                    ContextCompat.checkSelfPermission(
-                        this@MainActivity,
-                        Manifest.permission.POST_NOTIFICATIONS
-                    ) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                val missingPermissions = buildList {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.POST_NOTIFICATIONS
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        ContextCompat.checkSelfPermission(
+                            this@MainActivity,
+                            Manifest.permission.BLUETOOTH_CONNECT
+                        ) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        add(Manifest.permission.BLUETOOTH_CONNECT)
+                    }
+                }
+                if (missingPermissions.isNotEmpty()) {
+                    startupPermissionsLauncher.launch(missingPermissions.toTypedArray())
                 }
 
                 if (!com.fluxmusic.app.utils.NetworkConnectivityObserver.isOfflineMode) {

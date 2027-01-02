@@ -110,6 +110,8 @@ import com.fluxmusic.app.R
 import com.fluxmusic.app.constants.DisableBlurKey
 import com.fluxmusic.app.constants.GridThumbnailCornerRadius
 import com.fluxmusic.app.constants.HideExplicitKey
+import com.fluxmusic.app.innertube.utils.parseCookieString
+import com.fluxmusic.app.constants.InnerTubeCookieKey
 import com.fluxmusic.app.constants.ListItemHeight
 import com.fluxmusic.app.constants.GridThumbnailHeight
 import com.fluxmusic.app.constants.ListThumbnailSize
@@ -273,6 +275,14 @@ fun GridItem(
 )
 
 @Composable
+private fun rememberIsYouTubeMusicConnected(): Boolean {
+    val (innerTubeCookie) = rememberPreference(InnerTubeCookieKey, "")
+    return remember(innerTubeCookie) {
+        "SAPISID" in parseCookieString(innerTubeCookie)
+    }
+}
+
+@Composable
 fun SongListItem(
     song: Song,
     modifier: Modifier = Modifier,
@@ -304,6 +314,10 @@ fun SongListItem(
     trailingContent: @Composable RowScope.() -> Unit = {},
 ) {
     val swipeEnabled by rememberPreference(SwipeToSongKey, defaultValue = false)
+    val isYtMusicConnected = rememberIsYouTubeMusicConnected()
+    val ytMusicTag = if (isYtMusicConnected && !song.song.isLocal && (song.song.inLibrary != null || song.song.liked)) {
+        "From YouTube Music"
+    } else null
 
     val content: @Composable () -> Unit = {
         ListItem(
@@ -311,7 +325,8 @@ fun SongListItem(
             subtitle = joinByBullet(
                 song.artists.joinToString { it.name },
                 makeTimeString(song.song.duration * 1000L),
-                viewCountText
+                viewCountText,
+                ytMusicTag
             ),
             badges = badges,
             thumbnailContent = {
@@ -377,10 +392,15 @@ fun SongGridItem(
         )
     },
     subtitle = {
+        val isYtMusicConnected = rememberIsYouTubeMusicConnected()
+        val ytMusicTag = if (isYtMusicConnected && !song.song.isLocal && (song.song.inLibrary != null || song.song.liked)) {
+            "From YouTube Music"
+        } else null
         Text(
             text = joinByBullet(
                 song.artists.joinToString { it.name },
-                makeTimeString(song.song.duration * 1000L)
+                makeTimeString(song.song.duration * 1000L),
+                ytMusicTag
             ),
             style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp, lineHeight = 15.sp),
             color = MaterialTheme.colorScheme.secondary,
@@ -626,12 +646,13 @@ fun PlaylistListItem(
     autoPlaylist: Boolean = false,
     badges: @Composable RowScope.() -> Unit = {},
     trailingContent: @Composable RowScope.() -> Unit = {}
-) = ListItem(
-    title = playlist.playlist.name,
-    subtitle = if (autoPlaylist) {
-        ""
+) {
+    val isYtMusicConnected = rememberIsYouTubeMusicConnected()
+    val likedLabel = stringResource(R.string.liked)
+    val baseSubtitle = if (autoPlaylist) {
+        if (isYtMusicConnected && playlist.playlist.name == likedLabel) "From YouTube Music" else ""
     } else {
-        if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
+        val countText = if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
             pluralStringResource(
                 R.plurals.n_song,
                 playlist.playlist.remoteSongCount,
@@ -644,7 +665,15 @@ fun PlaylistListItem(
                 playlist.songCount
             )
         }
-    },
+        if (isYtMusicConnected && playlist.playlist.browseId != null && !playlist.playlist.isLocal) {
+            joinByBullet(countText, "From YouTube Music")
+        } else {
+            countText
+        }
+    }
+    ListItem(
+    title = playlist.playlist.name,
+    subtitle = baseSubtitle,
     badges = badges,
     thumbnailContent = {
         PlaylistThumbnail(
@@ -670,6 +699,7 @@ fun PlaylistListItem(
     trailingContent = trailingContent,
     modifier = modifier
 )
+}
 
 @Composable
 fun OverlayPlaylistListItem(
@@ -809,10 +839,12 @@ fun PlaylistGridItem(
         )
     },
     subtitle = {
+        val isYtMusicConnected = rememberIsYouTubeMusicConnected()
+        val likedLabel = stringResource(R.string.liked)
         val subtitle = if (autoPlaylist) {
-            ""
+            if (isYtMusicConnected && playlist.playlist.name == likedLabel) "From YouTube Music" else ""
         } else {
-            if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
+            val countText = if (playlist.songCount == 0 && playlist.playlist.remoteSongCount != null) {
                 pluralStringResource(
                     R.plurals.n_song,
                     playlist.playlist.remoteSongCount,
@@ -824,6 +856,11 @@ fun PlaylistGridItem(
                     playlist.songCount,
                     playlist.songCount
                 )
+            }
+            if (isYtMusicConnected && playlist.playlist.browseId != null && !playlist.playlist.isLocal) {
+                joinByBullet(countText, "From YouTube Music")
+            } else {
+                countText
             }
         }
         Text(
